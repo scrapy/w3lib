@@ -785,30 +785,21 @@ def _url2pathname(url: str) -> str:
 
 
 @functools.lru_cache
-def _idna(input_string: str) -> tuple[bytes, str]:
-    """Cached IDNA encoding using Python's built-in 'idna' codec.
-
-    IDNA processing in CPython is implemented in pure Python (not C), which
-    makes it relatively slow and allocation-heavy. The only lower-level
-    optimisation involved is Unicode normalization (NFKC), which may use
-    optimized internal paths, but IDNA itself remains Python-level logic.
-    """
+def _idna(input_string: str) -> bytes:
+    """Cached IDNA encoding, preserving URL-standard deviation characters."""
     if input_string.isascii():
-        return input_string.encode(), input_string
+        return input_string.encode()
 
     normalized = unicodedata.normalize("NFKC", input_string)
 
-    if "ß" not in normalized and "ς" not in normalized:
-        encoded = normalized.encode("idna")
-    else:
-        labels = encodings.idna.dots.split(normalized)
-        trailing_dot = len(labels) > 1 and not labels[-1]
-        if trailing_dot:
-            labels.pop()
-        encoded = b".".join(_idna_label(label) for label in labels)
-        if trailing_dot:
-            encoded += b"."
-    return encoded, encoded.decode()
+    labels = encodings.idna.dots.split(normalized)
+    trailing_dot = len(labels) > 1 and not labels[-1]
+    if trailing_dot:
+        labels.pop()
+    encoded = b".".join(_idna_label(label) for label in labels)
+    if trailing_dot:
+        encoded += b"."
+    return encoded
 
 
 # The deviation characters "ß" and "ς" are mapped to "ss" and "σ" by IDNA 2003,
@@ -830,10 +821,6 @@ def _idna_label(label: str) -> bytes:
     if len(encoded) > 63:
         raise UnicodeError("label too long")
     return encoded
-
-
-def _idna_bytes(input_string: str) -> bytes:
-    return _idna(input_string)[0]
 
 
 @functools.lru_cache
