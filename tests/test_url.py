@@ -1123,6 +1123,18 @@ class TestUrl:
             == "HTTPS://www.example.com"
         )
 
+    def test_add_http_if_no_scheme_with_absolute_scheme(self):
+        assert (
+            add_http_if_no_scheme("mailto:user@example.com")
+            == "mailto:user@example.com"
+        )
+        assert add_http_if_no_scheme("tel:+15551234567") == "tel:+15551234567"
+        assert add_http_if_no_scheme("data:text/plain,hello") == "data:text/plain,hello"
+        assert (
+            add_http_if_no_scheme("example.com:8080/path")
+            == "http://example.com:8080/path"
+        )
+
     def test_url_query_parameter(self):
         assert url_query_parameter("product.html?id=200&foo=bar", "id") == "200"
         assert (
