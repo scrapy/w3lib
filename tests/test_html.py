@@ -65,8 +65,6 @@ class TestRemoveEntities:
             == "a < b  c  six"
         )
         assert replace_entities("x&#x2264;y") == "x\u2264y"
-        assert replace_entities("x&#157;y") == "xy"
-        assert replace_entities("x&#157;y", remove_illegal=False) == "x&#157;y"
         assert replace_entities("&#82179209091;") == ""
         assert (
             replace_entities("&#82179209091;", remove_illegal=False) == "&#82179209091;"
@@ -76,6 +74,23 @@ class TestRemoveEntities:
         # check browser hack for numeric character references in the 80-9F range
         assert replace_entities("x&#153;y", encoding="cp1252") == "x\u2122y"
         assert replace_entities("x&#x99;y", encoding="cp1252") == "x\u2122y"
+
+    @pytest.mark.parametrize(
+        ("number", "char"),
+        [
+            pytest.param(129, "\u0081", id="81"),
+            pytest.param(141, "\u008d", id="8d"),
+            pytest.param(143, "\u008f", id="8f"),
+            pytest.param(144, "\u0090", id="90"),
+            pytest.param(157, "\u009d", id="9d"),
+        ],
+    )
+    def test_cp1252_unmapped_references(self, number: int, char: str) -> None:
+        # 81, 8D, 8F, 90 and 9D have no Windows-1252 mapping and no spec-table
+        # entry, so the reference resolves to the code point unchanged, as
+        # browsers and html.unescape() do.
+        assert replace_entities(f"x&#{number};y") == f"x{char}y"
+        assert replace_entities(f"x&#{number};y", remove_illegal=False) == f"x{char}y"
 
     def test_keep_entities_iterator(self):
         assert (

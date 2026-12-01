@@ -272,7 +272,13 @@ def replace_entities(
             # see: http://en.wikipedia.org/wiki/Character_encodings_in_HTML
             try:
                 if 0x80 <= number <= 0x9F:
-                    return bytes((number,)).decode("cp1252")
+                    try:
+                        return bytes((number,)).decode("cp1252")
+                    except UnicodeDecodeError:
+                        # 81, 8D, 8F, 90 and 9D are unmapped in Windows-1252
+                        # and absent from the spec table, so they fall through
+                        # to the code point unchanged, as browsers emit it.
+                        pass
                 return chr(number)
             except (ValueError, OverflowError):
                 pass
