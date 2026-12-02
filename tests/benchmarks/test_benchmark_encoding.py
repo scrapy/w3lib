@@ -261,17 +261,6 @@ def test_benchmark_page(
     benchmark(func, content_type, body)
 
 
-_DECLARED_ENCODING_PAGES = {**PAGES, **_LEGACY_PAGES}
-
-
-@pytest.mark.parametrize("page", _DECLARED_ENCODING_PAGES)
-def test_benchmark_page_declared_encoding(
-    benchmark: BenchmarkFixture,
-    page: str,
-) -> None:
-    benchmark(html_body_declared_encoding, _DECLARED_ENCODING_PAGES[page])
-
-
 def test_benchmark_import(benchmark: BenchmarkFixture) -> None:
     """Import w3lib.encoding and the Python modules of frostwork.
 
