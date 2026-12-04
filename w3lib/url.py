@@ -87,11 +87,11 @@ _FRAGMENT_SAFEST_CHARS = _PATH_SAFEST_CHARS
 
 @lru_cache(maxsize=64)
 def _output_encoding(encoding: str) -> str:
-    """Return the encoding to percent-encode the query and fragment with.
+    """Return the encoding to percent-encode the query with.
 
     UTF-16 and UTF-32 would add a byte order mark and null bytes, so, as in the
     URL living standard, UTF-8 is used instead.
-    https://encoding.spec.whatwg.org/#get-an-output-encoding
+    https://encoding.spec.whatwg.org/commit-snapshots/7d2e3e08e11f57ba1b080390b490d53648c6f69c/#get-an-output-encoding
     """
     if codecs.lookup(encoding).name.startswith(("utf-16", "utf-32")):
         return "utf-8"
@@ -230,7 +230,8 @@ def _safe_url_split(  # pylint: disable=too-many-statements
     tmp_buf.clear()
 
     if parts.fragment:
-        _quote_into(parts.fragment.encode(encoding), tmp_buf, _FRAGMENT_SAFEST_CHARS)
+        # https://url.spec.whatwg.org/commit-snapshots/a46cb9188a48c2c9d80ba32a9b1891652d6b4900/#fragment-state
+        _quote_into(parts.fragment.encode(), tmp_buf, _FRAGMENT_SAFEST_CHARS)
         fragment = tmp_buf.decode()
         tmp_buf.clear()
     else:
@@ -286,11 +287,11 @@ def safe_url_string(
     untrusted source, it is up to you to check those.
 
     If *url* is :class:`bytes`, it is decoded with *encoding*. *encoding* is
-    also used to percent-encode the query and the fragment, so it should be the
-    encoding of the page where *url* was found, except that UTF-8 is used
-    instead of UTF-16 and UTF-32. *path_encoding* is used to percent-encode the
-    path, unless *quote_path* is ``False``, in which case the path is left as
-    is.
+    also used to percent-encode the query, so it should be the encoding of the
+    page where *url* was found, except that UTF-8 is used instead of UTF-16 and
+    UTF-32. The fragment is always percent-encoded with UTF-8. *path_encoding*
+    is used to percent-encode the path, unless *quote_path* is ``False``, in
+    which case the path is left as is.
 
     Calling this function on an already safe URL returns the URL unmodified.
     """

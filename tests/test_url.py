@@ -84,7 +84,7 @@ SAFE_URL_ENCODING_CASES: list[tuple[str | None, str | bytes, str | type[Exceptio
         if scheme not in {"ws", "wss"}
     ),
     # Fragments are always UTF-8-encoded.
-    ("iso-8859-1", "https://example.com#©", "https://example.com#%C2%A9"),
+    ("iso-8859-1", "https://example.com#©", "https://example.com/#%C2%A9"),
     # UTF-16 and UTF-32 are replaced with UTF-8, since they would add a byte
     # order mark and null bytes.
     *(
@@ -575,8 +575,6 @@ KNOWN_SAFE_URL_STRING_ENCODING_ISSUES = {
     ("iso-8859-1", "a://example.com?\xa9"),
     ("iso-8859-1", "ws://example.com?\xa9"),
     ("iso-8859-1", "wss://example.com?\xa9"),
-    # UTF-8 encoding is not enforced on the fragment.
-    ("iso-8859-1", "https://example.com#\xa9"),
 }
 
 
