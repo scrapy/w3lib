@@ -431,6 +431,12 @@ def url_query_cleaner(
     >>> w3lib.url.url_query_cleaner('http://domain.tld/?bla=123#123123', ['bla'], remove=True, keep_fragments=True)
     'http://domain.tld/#123123'
 
+    Parameter names are percent-decoded before being compared with
+    *parameterlist*, but their original spelling is kept in the output.
+
+    >>> w3lib.url.url_query_cleaner("product.html?%69d=200&foo=bar", ['id'])
+    'product.html?%69d=200'
+
     """
 
     if parameterlist and isinstance(parameterlist, (str, bytes)):
@@ -446,6 +452,16 @@ def url_query_cleaner(
         return base if not (keep_fragments and fragment) else f"{base}#{fragment}"
 
     param_lookup = frozenset(parameterlist)
+    for p in param_lookup:
+        if isinstance(p, str) and "%" in p:
+            # Rebuild the lookup with decoded names, only when needed.
+            param_lookup = frozenset(
+                _unquote(q).decode(errors="surrogateescape")
+                if isinstance(q, str) and "%" in q
+                else q
+                for q in param_lookup
+            )
+            break
 
     seen: set[str] | None = set() if unique else None
     result: list[str] = []
@@ -455,6 +471,10 @@ def url_query_cleaner(
             continue
 
         k, _, _ = ksv.partition(kvsep)
+        if "%" in k:
+            # Match percent-encoded names against their decoded form, but keep
+            # the original spelling in the output.
+            k = _unquote(k).decode(errors="surrogateescape")
 
         if seen is not None:
             if k in seen:
