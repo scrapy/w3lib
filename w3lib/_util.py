@@ -42,11 +42,50 @@ _TAG_ATTRIBUTE = (
 )
 # Possessive repeats keep attribute names and unquoted values from being split
 # or read again as the scanner advances through a long tag.
-_TAG_REST = rf"(?:{_TAG_SPACE}|/|{_TAG_ATTRIBUTE})*+(?:>|$)"
+_TAG_ATTRIBUTES = rf"(?:{_TAG_SPACE}|/|{_TAG_ATTRIBUTE})*+"
+_TAG_REST = rf"{_TAG_ATTRIBUTES}(?:>|$)"
+# The name of an element as a tag spells it, up to where it ends: at HTML
+# whitespace, "/" or ">". A "<" is part of it, as in "<img<b", one tag named
+# "img<b".
+_ELEMENT_NAME = r"[a-zA-Z][^\t\n\f\r />]*+"
+_TAG_START = rf"/?{_ELEMENT_NAME}"
 # Any start or end tag, whole. A scanner that consumes the tags it does not
 # look for does not read markup written inside them, e.g. the <base> in
 # <a title="<base href=...>">, which is an attribute value to a browser.
-_OTHER_TAG = rf"</?[a-zA-Z][^\t\n\f\r />]*+{_TAG_REST}"
+_OTHER_TAG = rf"<{_TAG_START}{_TAG_REST}"
+
+# The elements whose content the HTML tokenizer reads as text and not as
+# markup.
+_RAW_TEXT_ELEMENTS = (
+    "iframe",
+    "noembed",
+    "noframes",
+    "noscript",
+    "plaintext",
+    "script",
+    "style",
+    "textarea",
+    "title",
+    "xmp",
+)
+_RAW_TEXT_INITIALS = "".join(sorted({name[0] for name in _RAW_TEXT_ELEMENTS}))
+# The start tag of one of them, with the name captured. The first letter, as a
+# class, keeps the names from being tried one by one at every other tag.
+_RAW_TEXT_START = (
+    rf"(?=(?i:[{_RAW_TEXT_INITIALS}]))(?P<raw>(?i:{'|'.join(_RAW_TEXT_ELEMENTS)}))"
+    rf"(?=[\t\n\f\r />]){_TAG_ATTRIBUTES}>"
+)
+# The content of the element whose start tag matched above, and nothing after
+# any other tag. It ends at the end tag of the element, which only "</", the
+# name of the element and a tab, newline, form feed, carriage return, "/" or
+# ">" spells; every other "<" in it opens no tag, as in "<script>i<n</script>".
+# A scan which puts this after its alternatives bounds there what it reads out
+# of the content, so that no tag swallows the end tag. A <plaintext> has no end
+# tag, and the lookbehind takes its content to the end of the text.
+_RAW_TEXT_CONTENT = (
+    r"(?P<text>(?(raw)[^<]*+"
+    r"(?:<(?!(?i:/(?P=raw))(?<!(?i:plaintext))[\t\n\f\r />])[^<]*+)*+))"
+)
 
 
 _ASCII = bytes(range(128))
