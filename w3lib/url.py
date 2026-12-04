@@ -451,12 +451,17 @@ def url_query_cleaner(
     if not query or (not parameterlist and not remove):
         return base if not (keep_fragments and fragment) else f"{base}#{fragment}"
 
-    param_lookup = frozenset(
-        _unquote(p).decode(errors="surrogateescape")
-        if isinstance(p, str) and "%" in p
-        else p
-        for p in parameterlist
-    )
+    param_lookup = frozenset(parameterlist)
+    for p in param_lookup:
+        if isinstance(p, str) and "%" in p:
+            # Rebuild the lookup with decoded names, only when needed.
+            param_lookup = frozenset(
+                _unquote(q).decode(errors="surrogateescape")
+                if isinstance(q, str) and "%" in q
+                else q
+                for q in param_lookup
+            )
+            break
 
     seen: set[str] | None = set() if unique else None
     result: list[str] = []
