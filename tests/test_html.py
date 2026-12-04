@@ -200,6 +200,10 @@ class TestReplaceTags:
         # value that follows is read whole.
         assert replace_tags(f'x<img{space}alt="a>b" src=x>y') == "xy"
 
+    @pytest.mark.parametrize("token", ["\\", "\\1", "\\g<0>", "C:\\new"])
+    def test_token_inserted_literally(self, token: str) -> None:
+        assert replace_tags("a<b>c", token) == f"a{token}c"
+
     def test_replace_tags_no_catastrophic_backtracking(self):
         evil = "<a" * 50000
         start = time.process_time()
@@ -465,14 +469,32 @@ class TestRemoveTagsWithContent:
         )
         assert time.process_time() - start < 2
 
-    @pytest.mark.xfail(reason="the close-tag scan restarts at every opening tag")
     def test_no_catastrophic_backtracking_unclosed_tags(self) -> None:
         # Many *complete* opening tags with no closing tag: the close-tag scan
-        # runs to end-of-input from every one of them.
-        evil = "<script>" * 10000  # increase when fixing
+        # must not run to end-of-input from every one of them.
+        evil = "<script>" * 20000
         start = time.process_time()
         assert remove_tags_with_content(evil, which_ones=("script",)) == evil
-        assert time.process_time() - start < 1
+        # a self-closing tag after them is still removed, and so is the
+        # element that the first opening tag forms with a closing tag
+        assert (
+            remove_tags_with_content(evil + "<script/>x", which_ones=("script",))
+            == evil + "x"
+        )
+        assert (
+            remove_tags_with_content(
+                evil + "<script>x</script>y", which_ones=("script",)
+            )
+            == "y"
+        )
+        # the same with a "<" in a quoted attribute value, which the plain
+        # reading of the opening tag cannot take in
+        evil = '<script a="<">' * 20000
+        assert remove_tags_with_content(evil, which_ones=("script",)) == evil
+        # self-closing tags with no closing tag after them
+        evil = "<script/>" * 20000
+        assert remove_tags_with_content(evil, which_ones=("script",)) == ""
+        assert time.process_time() - start < 2
 
     def test_end_tag_with_whitespace_or_attrs(self):
         # Browsers end an element on the tag name followed by whitespace, "/"
@@ -701,6 +723,9 @@ class TestGetBaseUrl:
             ("foo://user@/a", "https://example.org/"),
             ("foo://:80/a", "https://example.org/"),
             ("https://example.com:80x/", "https://example.org/"),
+            # an IPvFuture host, which is not a domain name without its brackets
+            ("https://[v1.example.com]/", "https://example.org/"),
+            ("http://[v1.example.com]/", "https://example.org/"),
         ],
     )
     def test_get_base_url_unparsable_href(self, href: str, baseurl: str) -> None:
@@ -1024,6 +1049,21 @@ class TestGetBaseUrl:
         assert get_base_url(text, "https://example.org") == expected
         assert get_base_url(text.encode(), "https://example.org") == expected
 
+    def test_get_base_url_attribute_non_html_whitespace(self) -> None:
+        # Only HTML whitespace separates attributes, so after "\v" or U+00A0
+        # the href is part of the data-x value, and U+00A0 before "=" is part
+        # of the attribute name; a browser sees no href attribute in either.
+        for text in (
+            "<base data-x=a\x0bhref='https://other.example/'>",
+            "<base data-x=a\xa0href='https://other.example/'>",
+            "<base href\xa0='https://other.example/'>",
+        ):
+            assert get_base_url(text, "https://example.org") == "https://example.org/"
+            assert (
+                get_base_url(text.encode(), "https://example.org")
+                == "https://example.org/"
+            )
+
     def test_get_base_url_non_ascii_case_folding(self) -> None:
         # U+017F uppercases to "S", but it is no "s" in a tag name.
         text = "<ba\u017fe href='/path'>"
@@ -1077,6 +1117,9 @@ class TestGetMetaRefresh:
             ("foo://user@/a", "https://example.org/"),
             ("foo://:80/a", "https://example.org/"),
             ("https://example.com:80x/", "https://example.org/"),
+            # an IPvFuture host, which is not a domain name without its brackets
+            ("https://[v1.example.com]/", "https://example.org/"),
+            ("http://[v1.example.com]/", "https://example.org/"),
         ],
     )
     def test_get_meta_refresh_unparsable_url(self, url: str, baseurl: str) -> None:
@@ -1530,6 +1573,17 @@ http://www.example.org/index.php" />
             "<meta http-equiv='refresh' content='0; url=/next'>", "http://example.org"
         ) == (0.0, "http://example.org/next")
 
+    def test_get_meta_refresh_attribute_non_html_whitespace(self) -> None:
+        # Only HTML whitespace separates attributes, so the content attribute
+        # is part of the http-equiv value and the tag declares no refresh.
+        for sep in ("\x0b", "\xa0", "\u3000"):
+            body = f"<meta http-equiv=refresh{sep}content='0;url=/next'>"
+            assert get_meta_refresh(body, "http://example.org") == (None, None)
+            assert get_meta_refresh(body.encode(), "http://example.org") == (
+                None,
+                None,
+            )
+
     def test_get_meta_refresh_non_ascii_case_folding(self) -> None:
         # U+017F uppercases to "S", but it is no "s" in a tag name, so this is
         # no <script> element and the browser parses the <meta> inside it.
@@ -1753,6 +1807,29 @@ class TestIgnoredTagStart:
         text = f"<{ignored}{start}{tag}"
         assert func(text) == missing
         assert func(text.encode()) == missing
+
+    @pytest.mark.parametrize(
+        "start", [" <>", "/<>", " a<b>", " data-x=<>", ' "<">', " data-x='<'<>"]
+    )
+    def test_markup_inside_start_tag(self, func, tag, found, missing, ignored, start):
+        # A "<" in an attribute name or unquoted value is attribute text, so
+        # the tag still starts the element and its content is not parsed.
+        text = f"<{ignored}{start}{tag}</{ignored}>"
+        assert func(text) == missing
+        assert func(text.encode()) == missing
+        text += tag
+        assert func(text) == found
+        assert func(text.encode()) == found
+
+    @pytest.mark.parametrize(
+        "start", [" a<b" * 20000, " <" * 20000], ids=["unquoted", "name"]
+    )
+    def test_long_start_tag(self, func, tag, found, missing, ignored, start):
+        text = f"<{ignored}{start}>{tag}</{ignored}>"
+        start_time = time.process_time()
+        assert func(text) == missing
+        assert func(text.encode()) == missing
+        assert time.process_time() - start_time < 2
 
     @pytest.mark.parametrize("rest", ["-x", ".x", "x", "ä", "\v"])
     def test_longer_name(self, func, tag, found, missing, ignored, rest):

@@ -260,6 +260,13 @@ SAFE_URL_URL_CASES = (
         f"https://{USERNAME_ENCODED}:{PASSWORD_ENCODED}@example.com/",
     ),
     ("https://@\\example.com", ValueError),
+    ("http://:/evil.example/", ValueError),
+    ("https://:443/evil.example/", ValueError),
+    ("ws://:80/evil.example/", ValueError),
+    ("http://@/evil.example/", ValueError),
+    ("http://user:pass@:8080/", ValueError),
+    ("file://:/etc/passwd", ValueError),
+    ("file:///etc/passwd", "file:///etc/passwd"),
     # "\" ends the authority of a special-scheme URL, so a "\" before "@" is
     # not a userinfo separator: the host is what precedes the "\".
     ("https://evil.com\\@good.com/", "https://evil.com/@good.com/"),
@@ -323,17 +330,31 @@ SAFE_URL_URL_CASES = (
     ("http://%E4%BE%8B%E3%81%88.jp/", "http://xn--r8jz45g.jp/"),
     ("http://good.example%2F.evil.example/", ValueError),
     ("http://evil.example%40good.example/", ValueError),
+    # Also when the host is not ASCII, e.g. with a soft hyphen that IDNA maps
+    # to nothing.
+    ("http://evil.example%40good.example%C2%AD/", ValueError),
+    ("http://127.0.0%3A.1%C2%AD/", ValueError),
+    ("http://127.0.0.1%23%C2%AD/", ValueError),
+    ("http://example.com%3F%E2%80%8B/", ValueError),
     ("http://ho%25st/", ValueError),
     ("http://a<b/", ValueError),
     ("http://[2a01:5cc0:1:2::4]", "http://[2a01:5cc0:1:2::4]/"),
     ("http://[2a01:5cc0:1:2:3:4]", ValueError),
     ("https://[2402:4e00:40:40::2:3b6]", "https://[2402:4e00:40:40::2:3b6]/"),
-    ("https://[2402:4e00:40:40::2:3b6]:443", "https://[2402:4e00:40:40::2:3b6]:443/"),
+    ("https://[2402:4e00:40:40::2:3b6]:443", "https://[2402:4e00:40:40::2:3b6]/"),
     ("http://[::1]", "http://[::1]/"),
     ("http://[::1]:8080/path?q=1", "http://[::1]:8080/path?q=1"),
     # checknetloc, the most of the cases are copied from
     # https://github.com/python/cpython/blob/main/Lib/test/test_urlparse.py
-    ("http://[v6a.ip]", "http://v6a.ip/"),
+    ("http://[v6a.ip]", ValueError),
+    # IPvFuture is not in the URL living standard, and is not a domain name
+    ("http://[v1.example.org]/", ValueError),
+    ("https://user@[v1.example.org]:8080/", ValueError),
+    ("http://[v1.a:b]/", ValueError),
+    ("scheme://[v1.a:b]/", ValueError),
+    ("http://v1.example.org/", "http://v1.example.org/"),
+    ("http://user@v1.example.org:8080/", "http://user@v1.example.org:8080/"),
+    ("http://[a]@v1.example.org/", "http://%5Ba%5D@v1.example.org/"),
     # IPv4-in-brackets / invalid host syntax
     ("Scheme://user@[192.0.2.146]/Path?Query", ValueError),
     ("Scheme://user@[important.com:8000]/Path?Query", ValueError),
@@ -399,9 +420,9 @@ SAFE_URL_URL_CASES = (
     ("scheme://prefix]v6a.ip", ValueError),
     ("scheme://v6a.ip[suffix", ValueError),
     # Port
-    ("https://example.com:", "https://example.com:"),
+    ("https://example.com:", "https://example.com/"),
     ("https://example.com:1", "https://example.com:1/"),
-    ("https://example.com:443", "https://example.com:443/"),
+    ("https://example.com:443", "https://example.com/"),
     ("https://example.com:bad_port", ValueError),
     ("https://example.com:-1", ValueError),
     ("https://example.com:66000", ValueError),
@@ -581,9 +602,7 @@ KNOWN_SAFE_URL_STRING_URL_ISSUES = {
     *(case[0] for case in SAFE_URL_URL_INVALID_SCHEME_CASES),
     # Userinfo characters that the URL living standard requires escaping (:;=)
     # are not escaped.
-    "https://@\\example.com",  # Invalid URL
     "https://\x80.example",  # Invalid domain name (non-visible character)
-    "https://example.com:",  # Removes the :
     # Some path characters that RFC 2396 and RFC 3986 require escaping (%)
     # are not escaped.
     f"https://example.com/{PATH_TO_ENCODE}",
@@ -890,13 +909,13 @@ class TestUrl:
         )
         assert (
             safe_url_string("http://.éxamplé.com:80/?q=a", encoding="utf-16-le")
-            == "http://.éxamplé.com:80/?q=a"
+            == "http://.éxamplé.com/?q=a"
         )
 
     def test_safe_url_port_number(self):
         assert (
             safe_url_string("http://www.example.com:80/résumé?q=résumé")
-            == "http://www.example.com:80/r%C3%A9sum%C3%A9?q=r%C3%A9sum%C3%A9"
+            == "http://www.example.com/r%C3%A9sum%C3%A9?q=r%C3%A9sum%C3%A9"
         )
         assert (
             safe_url_string("http://www.example.com:/résumé?q=résumé")
@@ -929,7 +948,7 @@ class TestUrl:
     def test_safe_url_string_encode_idna_domain_with_port(self):
         assert (
             safe_url_string("http://新华网.中国:80")
-            == "http://xn--xkrr14bows.xn--fiqs8s:80/"
+            == "http://xn--xkrr14bows.xn--fiqs8s/"
         )
 
     def test_safe_url_string_encode_idna_domain_with_username_password_and_port_number(
@@ -937,7 +956,7 @@ class TestUrl:
     ):
         assert (
             safe_url_string("ftp://admin:admin@新华网.中国:21")
-            == "ftp://admin:admin@xn--xkrr14bows.xn--fiqs8s:21/"
+            == "ftp://admin:admin@xn--xkrr14bows.xn--fiqs8s/"
         )
         assert (
             safe_url_string("http://Åsa:abc123@➡.ws:81/admin")
@@ -953,11 +972,11 @@ class TestUrl:
     ):
         assert (
             safe_url_string("ftp://admin:@新华网.中国:21")
-            == "ftp://admin:@xn--xkrr14bows.xn--fiqs8s:21/"
+            == "ftp://admin:@xn--xkrr14bows.xn--fiqs8s/"
         )
         assert (
             safe_url_string("ftp://admin@新华网.中国:21")
-            == "ftp://admin@xn--xkrr14bows.xn--fiqs8s:21/"
+            == "ftp://admin@xn--xkrr14bows.xn--fiqs8s/"
         )
 
     def test_safe_url_string_userinfo_unsafe_chars(
@@ -1466,6 +1485,19 @@ class TestUrl:
     @pytest.mark.parametrize("host", ["localhost", "LOCALHOST"])
     def test_file_uri_to_path_localhost(self, host):
         assert file_uri_to_path(f"file://{host}/foo/bar") == f"{os.sep}foo{os.sep}bar"
+
+    @pytest.mark.skipif(os.name == "nt", reason="Windows UNC paths")
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            "file://example.com/etc/passwd",
+            "file://localhost.example.com/etc/passwd",
+            "//example.com/etc/passwd",
+        ],
+    )
+    def test_file_uri_to_path_non_local_host(self, uri):
+        with pytest.raises(OSError, match="non-local host"):
+            file_uri_to_path(uri)
 
     def test_file_uri_to_path(self):
         if os.name == "nt":
