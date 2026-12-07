@@ -1389,6 +1389,48 @@ class TestUrl:
                 "https://e.org/?%ff=1",
                 id="invalid-utf8-list",
             ),
+            pytest.param(
+                "https://e.org/?a+b=1&x=2",
+                ["a b"],
+                {},
+                "https://e.org/?a+b=1",
+                id="plus-key-keep",
+            ),
+            pytest.param(
+                "https://e.org/?a+b=1&x=2",
+                ["a b"],
+                {"remove": True},
+                "https://e.org/?x=2",
+                id="plus-key-remove",
+            ),
+            pytest.param(
+                "https://e.org/?a+b=1&x=2",
+                ["a+b"],
+                {},
+                "https://e.org/?a+b=1",
+                id="plus-list-keep",
+            ),
+            pytest.param(
+                "https://e.org/?a+b=1&a%2Bb=2",
+                [],
+                {"remove": True},
+                "https://e.org/?a+b=1&a%2Bb=2",
+                id="plus-and-encoded-plus-distinct",
+            ),
+            pytest.param(
+                "https://e.org/?a+b=1&a%20b=2&x=3",
+                ["a b"],
+                {},
+                "https://e.org/?a+b=1",
+                id="plus-and-encoded-space-unique",
+            ),
+            pytest.param(
+                "https://e.org/?a%2Bb=1&x=2",
+                ["a+b"],
+                {},
+                "https://e.org/",
+                id="encoded-plus-not-matched-by-plus-list",
+            ),
         ],
     )
     def test_url_query_cleaner_percent_encoded_names(
