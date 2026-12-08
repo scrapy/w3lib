@@ -42,6 +42,7 @@ from ._url import (
     _split_params,
     _strip,
     _unquote,
+    _unquote_plus,
     _url2pathname,
     _urlencode,
     _urlparse,
@@ -393,7 +394,7 @@ def url_query_parameter(
     return default
 
 
-def url_query_cleaner(
+def url_query_cleaner(  # pylint: disable=too-many-locals
     url: str | bytes,
     parameterlist: str | Sequence[str] = (),
     sep: str = "&",
@@ -431,6 +432,15 @@ def url_query_cleaner(
     >>> w3lib.url.url_query_cleaner('http://domain.tld/?bla=123#123123', ['bla'], remove=True, keep_fragments=True)
     'http://domain.tld/#123123'
 
+    Parameter names are decoded (percent-encoding and ``+`` as a space) before
+    being compared with *parameterlist*, but their original spelling is kept in
+    the output.
+
+    >>> w3lib.url.url_query_cleaner("product.html?%69d=200&foo=bar", ['id'])
+    'product.html?%69d=200'
+    >>> w3lib.url.url_query_cleaner("product.html?a+b=1&foo=bar", ['a b'])
+    'product.html?a+b=1'
+
     """
 
     if parameterlist and isinstance(parameterlist, (str, bytes)):
@@ -446,6 +456,19 @@ def url_query_cleaner(
         return base if not (keep_fragments and fragment) else f"{base}#{fragment}"
 
     param_lookup = frozenset(parameterlist)
+    for p in param_lookup:
+        if isinstance(p, str) and ("%" in p or "+" in p):
+            # Rebuild the lookup with decoded names, only when needed.
+            param_lookup = frozenset(
+                _unquote_plus(q).decode(errors="surrogateescape")
+                if isinstance(q, str) and ("%" in q or "+" in q)
+                else q
+                for q in param_lookup
+            )
+            break
+
+    # Checking the whole query once is cheaper than checking each name.
+    decode_names = "%" in query or "+" in query
 
     seen: set[str] | None = set() if unique else None
     result: list[str] = []
@@ -454,7 +477,11 @@ def url_query_cleaner(
         if not ksv:
             continue
 
-        k, _, _ = ksv.partition(kvsep)
+        k = ksv.partition(kvsep)[0]
+        if decode_names and ("%" in k or "+" in k):
+            # Match encoded names against their decoded form, but keep the
+            # original spelling in the output.
+            k = _unquote_plus(k).decode(errors="surrogateescape")
 
         if seen is not None:
             if k in seen:
