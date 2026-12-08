@@ -394,7 +394,7 @@ def url_query_parameter(
     return default
 
 
-def url_query_cleaner(
+def url_query_cleaner(  # pylint: disable=too-many-locals
     url: str | bytes,
     parameterlist: str | Sequence[str] = (),
     sep: str = "&",
@@ -467,6 +467,9 @@ def url_query_cleaner(
             )
             break
 
+    # Checking the whole query once is cheaper than checking each name.
+    decode_names = "%" in query or "+" in query
+
     seen: set[str] | None = set() if unique else None
     result: list[str] = []
 
@@ -474,8 +477,8 @@ def url_query_cleaner(
         if not ksv:
             continue
 
-        k, _, _ = ksv.partition(kvsep)
-        if "%" in k or "+" in k:
+        k = ksv.partition(kvsep)[0]
+        if decode_names and ("%" in k or "+" in k):
             # Match encoded names against their decoded form, but keep the
             # original spelling in the output.
             k = _unquote_plus(k).decode(errors="surrogateescape")
