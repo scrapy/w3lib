@@ -2651,3 +2651,12 @@ class TestPrivateHelpersProperties:
         result = _urlunsplit(*split)
         expected = urlunsplit(split)
         assert result == expected
+
+
+def test_url_query_cleaner_percent_encoded_name():
+    """Percent-encoded parameter names match the decoded name passed by the caller (#409)."""
+    from w3lib.url import url_query_cleaner
+
+    url = "https://example.org/?%69d=123&other=4"  # %69d decodes to id
+    assert url_query_cleaner(url, ["id"]) == "https://example.org/?%69d=123"
+    assert url_query_cleaner(url, ["id"], remove=True) == "https://example.org/?other=4"
