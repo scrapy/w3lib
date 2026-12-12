@@ -14,7 +14,7 @@ import warnings
 from ipaddress import IPv6Address, ip_address
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast, overload
-from urllib.parse import ParseResult, urljoin
+from urllib.parse import ParseResult, unquote, urljoin
 from urllib.request import pathname2url
 
 from ._infra import _ASCII_WHITESPACE
@@ -455,16 +455,20 @@ def url_query_cleaner(
             continue
 
         k, _, _ = ksv.partition(kvsep)
+        # Match on the decoded key so a percent-encoded spelling (e.g. "%69d")
+        # is recognized as the name the caller passed ("id"), the same way
+        # url_query_parameter does; the original text is kept in the output. (#409)
+        key = unquote(k)
 
         if seen is not None:
-            if k in seen:
+            if key in seen:
                 continue
-            seen.add(k)
+            seen.add(key)
 
         if remove:
-            if k in param_lookup:
+            if key in param_lookup:
                 continue
-        elif k not in param_lookup:
+        elif key not in param_lookup:
             continue
 
         result.append(ksv)
