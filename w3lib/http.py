@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from base64 import b64encode
 from collections.abc import Mapping, MutableMapping, Sequence
 from io import BytesIO
@@ -9,6 +10,18 @@ from w3lib._util import to_unicode
 
 HeadersDictInput: TypeAlias = Mapping[bytes, Any | Sequence[bytes]]
 HeadersDictOutput: TypeAlias = MutableMapping[bytes, list[bytes]]
+
+# RFC 9110 token characters for field names, and field values without
+# control characters other than HTAB (obs-text is allowed).
+_INVALID_HEADER_NAME = re.compile(rb"[^!#$%&'*+\-.^_`|~0-9A-Za-z]")
+_INVALID_HEADER_VALUE = re.compile(rb"[^\t\x20-\x7e\x80-\xff]")
+
+
+def _validate_header(key: bytes, value: bytes) -> None:
+    if not key or _INVALID_HEADER_NAME.search(key):
+        raise ValueError(f"Invalid header name: {key!r}")
+    if _INVALID_HEADER_VALUE.search(value):
+        raise ValueError(f"Invalid header value: {value!r}")
 
 
 @overload
@@ -85,7 +98,9 @@ def headers_dict_to_raw(headers_dict: HeadersDictInput | None) -> bytes | None:
     'Content-type: text/html\\r\\nAccept: gzip'
     >>>
 
-    Note that keys and values must be bytes.
+    Note that keys and values must be bytes. Keys must be valid HTTP field
+    names and values must not contain control characters other than tab;
+    otherwise, ``ValueError`` is raised.
 
     Argument is ``None`` (returns ``None``):
 
@@ -104,12 +119,14 @@ def headers_dict_to_raw(headers_dict: HeadersDictInput | None) -> bytes | None:
 
     for key, value in headers_dict.items():
         if isinstance(value, bytes):
+            _validate_header(key, value)
             if parts:
                 parts.extend(b"\r\n")
             parts.extend(key + b": " + value)
 
         elif isinstance(value, (list, tuple)):
             for v in value:
+                _validate_header(key, v)
                 if parts:
                     parts.extend(b"\r\n")
                 parts.extend(key + b": " + v)

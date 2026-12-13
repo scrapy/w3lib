@@ -1,6 +1,13 @@
 w3lib release notes
 ===================
 
+2.7.0 (unreleased)
+------------------
+
+- :func:`~w3lib.http.headers_dict_to_raw` now raises ``ValueError`` for
+  invalid header names and for header values containing control characters
+  other than tab, instead of rendering them verbatim.
+
 2.6.0 (2026-11-05)
 ------------------
 

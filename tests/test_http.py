@@ -1,5 +1,7 @@
 from collections import OrderedDict
 
+import pytest
+
 from w3lib.http import (
     HeadersDictInput,
     basic_auth_header,
@@ -73,6 +75,57 @@ class TestHttp:
             headers_dict_to_raw(dct)
             == b"Cookie: val001\r\nCookie: val002\r\nAccept: gzip"
         )
+
+    @pytest.mark.parametrize(
+        "dct",
+        [
+            {b"X-Test": b"ok\r\nInjected: yes"},
+            {b"X-Test": b"ok\nInjected: yes"},
+            {b"X-Test": b"ok\rInjected: yes"},
+            {b"X-Test": b"a\x00b"},
+            {b"X-Test": b"a\x01b"},
+            {b"X-Test": b"a\x7fb"},
+            {b"Bad\r\nName": b"v"},
+            {b"Bad Name": b"v"},
+            {b"Bad:Name": b"v"},
+            {b"": b"v"},
+            {b"caf\xc3\xa9": b"v"},
+            {b"X-Test": [b"ok", b"bad\r\nInjected: yes"]},
+            {b"X-Test": (b"bad\nInjected: yes",)},
+        ],
+        ids=[
+            "crlf-value",
+            "lf-value",
+            "cr-value",
+            "nul-value",
+            "ctl-value",
+            "del-value",
+            "crlf-name",
+            "space-name",
+            "colon-name",
+            "empty-name",
+            "non-ascii-name",
+            "crlf-list-value",
+            "lf-tuple-value",
+        ],
+    )
+    def test_headers_dict_to_raw_invalid(self, dct):
+        with pytest.raises(ValueError, match="Invalid header"):
+            headers_dict_to_raw(dct)
+
+    @pytest.mark.parametrize(
+        ("dct", "expected"),
+        [
+            ({b"X-Test": b"a\tb"}, b"X-Test: a\tb"),
+            ({b"X-Test": b"caf\xc3\xa9 \xe9"}, b"X-Test: caf\xc3\xa9 \xe9"),
+            ({b"X-Test": b""}, b"X-Test: "),
+            ({b"!#$%&'*+-.^_`|~": b"v"}, b"!#$%&'*+-.^_`|~: v"),
+            ({b"X-Test": [b"a\tb", b""]}, b"X-Test: a\tb\r\nX-Test: "),
+        ],
+        ids=["htab", "obs-text", "empty-value", "token-name", "list-values"],
+    )
+    def test_headers_dict_to_raw_valid(self, dct, expected):
+        assert headers_dict_to_raw(dct) == expected
 
     def test_headers_dict_to_raw_wrong_values(self):
         dct: HeadersDictInput = OrderedDict(
