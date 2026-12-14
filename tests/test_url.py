@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 from inspect import isclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -2205,6 +2206,43 @@ class TestCanonicalizeUrl:
             canonicalize_url("http://www.example.com/dir;x/a%7Eb")
             == "http://www.example.com/dir;x/a~b"
         )
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("http://www.example.com/%%34%31", "http://www.example.com/%2541"),
+            ("http://www.example.com/%2%41", "http://www.example.com/%252A"),
+            ("http://www.example.com/%a%41", "http://www.example.com/%25aA"),
+            ("http://www.example.com/%%%34%31", "http://www.example.com/%%2541"),
+            ("http://www.example.com/a%", "http://www.example.com/a%"),
+            ("http://www.example.com/%zz", "http://www.example.com/%zz"),
+            ("http://www.example.com/%", "http://www.example.com/%"),
+            ("http://www.example.com/%%7A", "http://www.example.com/%z"),
+        ],
+        ids=[
+            "decoded-digits",
+            "one-digit",
+            "hex-letter",
+            "double-bare",
+            "trailing",
+            "non-hex",
+            "alone",
+            "decoded-non-hex",
+        ],
+    )
+    def test_canonicalize_url_bare_percent(self, url, expected):
+        assert canonicalize_url(url) == expected
+        assert canonicalize_url(expected) == expected
+
+    @pytest.mark.parametrize(
+        "path",
+        ["%" * 100000, "%%34%31" * 20000, "%3" * 50000],
+        ids=["bare", "decoded-digits", "short-escape"],
+    )
+    def test_canonicalize_url_bare_percent_linear(self, path):
+        start = time.process_time()
+        canonicalize_url("http://www.example.com/" + path)
+        assert time.process_time() - start < 2
 
     def test_canonicalize_url_idempotence(self):
         for url, enc in [
