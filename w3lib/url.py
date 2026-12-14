@@ -282,6 +282,12 @@ def safe_url_string(
 
 
 _parent_dirs = re.compile(r"/?(\.\./)+")
+# A "%" that is not an escape but is followed by two hex digits once the
+# escapes after it are decoded ("%3" and "4" are hex digits, "%34" is "4").
+_HEX_UNIT = r"(?:[0-9a-f]|%(?:3[0-9]|[46][1-6]))"
+_FABRICATED_ESCAPE_RE = re.compile(
+    rf"%(?![0-9a-f]{{2}})(?={_HEX_UNIT}{_HEX_UNIT})", re.IGNORECASE
+)
 
 # Percent-encoded forms of the single-dot and double-dot path segments of the
 # URL living standard, which clients resolve like "." and "..".
@@ -995,7 +1001,7 @@ def _unquotepath(path: str) -> bytes:
     # standard lib's unquote() does not work for non-UTF-8
     # percent-escaped characters, they get lost.
     # e.g., '%a3' becomes 'REPLACEMENT CHARACTER' (U+FFFD)
-    return _unquote(
+    path = (
         path.replace("%25", "%2525")
         .replace("%2f", "%252F")
         .replace("%2F", "%252F")
@@ -1004,6 +1010,9 @@ def _unquotepath(path: str) -> bytes:
         .replace("%3f", "%253F")
         .replace("%3F", "%253F")
     )
+    # Escape a "%" that decoding would turn into the start of a new escape.
+    path = _FABRICATED_ESCAPE_RE.sub("%2525", path)
+    return _unquote(path)
 
 
 def parse_url(
