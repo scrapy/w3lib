@@ -342,6 +342,15 @@ SAFE_URL_URL_CASES = (
     ("http://v1.example.org/", "http://v1.example.org/"),
     ("http://user@v1.example.org:8080/", "http://user@v1.example.org:8080/"),
     ("http://[a]@v1.example.org/", "http://%5Ba%5D@v1.example.org/"),
+    # IPv6 zone identifiers are not in the URL living standard
+    ("http://[fe80::1%eth0]/", ValueError),
+    ("http://[fe80::1%25eth0]:8080/", ValueError),
+    ("http://[::1%a b]/", ValueError),
+    ("http://[::1%a\x00b]/", ValueError),
+    ('http://[::1%a"b]/', ValueError),
+    ("http://[::1%\xe9]/", ValueError),
+    ("foo://[::1%a b]/", ValueError),
+    ("//[::1%a b]/", ValueError),
     # IPv4-in-brackets / invalid host syntax
     ("Scheme://user@[192.0.2.146]/Path?Query", ValueError),
     ("Scheme://user@[important.com:8000]/Path?Query", ValueError),
@@ -394,6 +403,13 @@ SAFE_URL_URL_CASES = (
     ("https://us[er]@[::1]:8080", "https://us%5Ber%5D@[::1]:8080/"),
     ("//us[er]@example.com", "//us%5Ber%5D@example.com"),
     ("//u[s@ex]ample.com", ValueError),
+    ("http://]@[::1]/", "http://%5D@[::1]/"),
+    ("http://[@[::1]/", "http://%5B@[::1]/"),
+    ("http://]@[::1/", ValueError),
+    ("http://]@[::1:80/", ValueError),
+    ("http://us[er]@[::1/", ValueError),
+    ("http://[::1]@[::1/", ValueError),
+    ("scheme://]@[v1.a/", ValueError),
     # unmatched / broken bracket structures
     ("scheme://[v6a.ip", ValueError),
     ("scheme://v6a.ip]", ValueError),
@@ -777,6 +793,30 @@ class TestUrl:
         ):
             with pytest.raises(ValueError, match="Invalid IPv6 URL"):
                 safe_url_string(url)
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            pytest.param("http://[fe80::1%eth0]/", id="rfc4007"),
+            pytest.param("http://[::1%a b]/", id="space"),
+            pytest.param("http://[::1%a\x00b]/", id="nul"),
+            pytest.param("http://[::1%\xe9]/", id="non-ascii-str"),
+            pytest.param(b"http://[::1%\xc3\xa9]/", id="non-ascii-bytes"),
+        ],
+    )
+    def test_ipv6_zone_identifier_raises_value_error(self, url: str | bytes) -> None:
+        with pytest.raises(ValueError, match="IPv6 zone identifier") as exc_info:
+            safe_url_string(url)
+        assert not isinstance(exc_info.value, UnicodeError)
+
+        with pytest.raises(ValueError, match="IPv6 zone identifier") as exc_info:
+            canonicalize_url(url)
+        assert not isinstance(exc_info.value, UnicodeError)
+
+    def test_parse_data_uri_ipv6_zone_identifier(self) -> None:
+        with pytest.raises(ValueError, match="IPv6 zone identifier") as exc_info:
+            parse_data_uri("data://[::1%\xe9]/,hi")
+        assert not isinstance(exc_info.value, UnicodeError)
 
     def test_safe_url_string_bytes_input(self):
         safeurl = safe_url_string(b"http://www.example.com/")
@@ -2198,6 +2238,20 @@ class TestCanonicalizeUrl:
         # URL itself, matching urllib.parse.urlsplit
         assert _urlsplit("//example.com/p", "ht\ttp").scheme == "http"
         assert _urlsplit("//example.com/p", "ht\ntt\rp").scheme == "htttp"
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://]@[::1/",
+            "http://]@[::1:80/",
+            "http://us[er]@[::1/",
+            "http://[::1]@[::1/",
+            "scheme://]@[v1.a/",
+        ],
+    )
+    def test_parse_url_unclosed_bracket_with_userinfo(self, url: str) -> None:
+        with pytest.raises(ValueError, match="Invalid IPv6 URL"):
+            parse_url(url)
 
     def test_canonicalize_url_non_final_segment_semicolon(self):
         # the path after such a ";" still gets percent-encoding normalization

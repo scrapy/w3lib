@@ -152,6 +152,10 @@ def _safe_url_split(  # pylint: disable=too-many-statements
         if not host and parts.netloc:
             raise ValueError(f"{url!r} has userinfo or a port but no host")
         if ":" in parts.hostname:
+            # The URL living standard has no IPv6 zone identifiers.
+            # https://url.spec.whatwg.org/commit-snapshots/a46cb9188a48c2c9d80ba32a9b1891652d6b4900/#concept-ipv6-parser
+            if "%" in parts.hostname:
+                raise ValueError(f"{url!r} has an IPv6 zone identifier")
             # IPv6 address: urlsplit() strips the brackets from the hostname,
             # but they are required in the netloc when rebuilding the URL.
             tmp_buf.append(91)  # ord("[")

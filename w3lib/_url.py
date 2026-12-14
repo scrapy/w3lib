@@ -595,7 +595,9 @@ def _check_bracketed_netloc(netloc: str) -> None:
     if before_bracket:
         raise ValueError("Invalid IPv6 URL")
 
-    hostname, _, port = bracketed.partition("]")
+    hostname, has_close_bracket, port = bracketed.partition("]")
+    if not has_close_bracket:
+        raise ValueError("Invalid IPv6 URL")
 
     # Only ':<port>' may follow ']'.
     if port and not port.startswith(":"):

@@ -66,7 +66,6 @@ _KNOWN_FAILURES: set[tuple[str | None, str]] = {
     ("http://www.example.com/test", "file:a"),
     ("http://www.example.com/test", "file:."),
     ("http://other.com/", "http://\ufdd0zyx.com"),
-    ("http://other.com/", "http://[::%31]"),
     ("https://example.org/foo/bar", "http:"),
     ("file:///C:/", ".."),
     ("file:///C:/a/b", "/"),

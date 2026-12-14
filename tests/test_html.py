@@ -726,6 +726,10 @@ class TestGetBaseUrl:
             # an IPvFuture host, which is not a domain name without its brackets
             ("https://[v1.example.com]/", "https://example.org/"),
             ("http://[v1.example.com]/", "https://example.org/"),
+            # IPv6 zone identifier and unclosed IPv6 host bracket
+            ("http://[::1%a b]/", "https://example.org/"),
+            ("http://[::1%\xe9]/", "https://example.org/"),
+            ("http://]@[::1/", "https://example.org/"),
         ],
     )
     def test_get_base_url_unparsable_href(self, href: str, baseurl: str) -> None:
@@ -1120,6 +1124,10 @@ class TestGetMetaRefresh:
             # an IPvFuture host, which is not a domain name without its brackets
             ("https://[v1.example.com]/", "https://example.org/"),
             ("http://[v1.example.com]/", "https://example.org/"),
+            # IPv6 zone identifier and unclosed IPv6 host bracket
+            ("http://[::1%a b]/", "https://example.org/"),
+            ("http://[::1%\xe9]/", "https://example.org/"),
+            ("http://]@[::1/", "https://example.org/"),
         ],
     )
     def test_get_meta_refresh_unparsable_url(self, url: str, baseurl: str) -> None:
@@ -1645,6 +1653,9 @@ class TestRelativeBaseurl:
             ("<base><base target=x><base href=/c>", "utf-8", "/c"),
             ("<base href=javascript:x>", "utf-8", "/a/"),
             ('<base href="https://example.com:80x/">', "utf-8", "/a/"),
+            ('<base href="http://[::1%a b]/">', "utf-8", "/a/"),
+            ('<base href="http://[::1%\xe9]/">', "utf-8", "/a/"),
+            ('<base href="http://]@[::1/">', "utf-8", "/a/"),
             ("<base href=' '><base href=/c>", "utf-8", "/a/"),
         ],
     )
@@ -1666,6 +1677,21 @@ class TestRelativeBaseurl:
             ("<meta name=x http-equiv=refresh content=junk>", "utf-8", (None, None)),
             (
                 "<meta http-equiv=refresh content='3;url=https://example.com:80x/'>",
+                "utf-8",
+                (None, None),
+            ),
+            (
+                "<meta http-equiv=refresh content='3;url=http://[::1%a b]/'>",
+                "utf-8",
+                (None, None),
+            ),
+            (
+                "<meta http-equiv=refresh content='3;url=http://[::1%\xe9]/'>",
+                "utf-8",
+                (None, None),
+            ),
+            (
+                "<meta http-equiv=refresh content='3;url=http://]@[::1/'>",
                 "utf-8",
                 (None, None),
             ),
