@@ -392,6 +392,12 @@ SAFE_URL_URL_CASES = (
     ("https://us[er]:pa[ss]@example.com", "https://us%5Ber%5D:pa%5Bss%5D@example.com/"),
     ("https://[::1]@example.com", "https://%5B:%3A1%5D@example.com/"),
     ("https://us[er]@[::1]:8080", "https://us%5Ber%5D@[::1]:8080/"),
+    # a lone bracket in the userinfo, leaving a plain host
+    ("https://us[er@example.com", "https://us%5Ber@example.com/"),
+    ("https://us]er@example.com", "https://us%5Der@example.com/"),
+    ("https://user:pa]ss@example.com", "https://user:pa%5Dss@example.com/"),
+    ("https://us]er@[::1]:8080", "https://us%5Der@[::1]:8080/"),
+    ("scheme://us[er@example.com", "scheme://us%5Ber@example.com"),
     ("//us[er]@example.com", "//us%5Ber%5D@example.com"),
     ("//u[s@ex]ample.com", ValueError),
     # unmatched / broken bracket structures

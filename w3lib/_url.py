@@ -595,7 +595,9 @@ def _check_bracketed_netloc(netloc: str) -> None:
     if before_bracket:
         raise ValueError("Invalid IPv6 URL")
 
-    hostname, _, port = bracketed.partition("]")
+    hostname, has_closing_bracket, port = bracketed.partition("]")
+    if not has_closing_bracket:
+        raise ValueError("Invalid IPv6 URL")
 
     # Only ':<port>' may follow ']'.
     if port and not port.startswith(":"):
@@ -705,11 +707,8 @@ def _urlsplit(  # pylint: disable=too-many-locals,too-many-statements
         if not 2 <= closing_br_pos < delim:
             closing_br_pos = -1
 
-        if (open_br_pos != -1) != (closing_br_pos != -1):
-            raise ValueError("Invalid IPv6 URL")
-
         netloc = url[2:delim]
-        if open_br_pos != -1 and closing_br_pos != -1:
+        if open_br_pos != -1 or closing_br_pos != -1:
             _check_bracketed_netloc(netloc)
 
         url = url[delim:]

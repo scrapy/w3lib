@@ -50,7 +50,6 @@ _KNOWN_FAILURES: set[tuple[str | None, str]] = {
     (None, "https://\uffffy"),
     (None, ""),
     (None, "https://\xad/"),
-    ("http://example.org/foo/bar", "http://&a:foo(b]c@d:2/"),
     ("http://example.org/foo/bar", "http://[::127.0.0.1]"),
     ("http://example.org/foo/bar", "http://[0:0:0:0:0:0:13.1.68.3]"),
     ("file:///tmp/mock/path", "file:c:\\foo\\bar.html"),
@@ -88,7 +87,6 @@ _KNOWN_FAILURES: set[tuple[str | None, str]] = {
     ("file://host/", "//C:/"),
     ("file://host/", "file://C:/"),
     ("http://example.net/", "http://[1:0::]"),
-    ("http://example.org", "https://user:pass[\x7f@foo/bar"),
 }
 
 
