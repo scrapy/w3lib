@@ -2372,6 +2372,11 @@ class TestDataURI:
         assert result.media_type == "text/plain"
         assert result.data == b"Hello, world."
 
+    def test_base64_case_insensitive(self):
+        result = parse_data_uri("data:text/plain;BASE64,SGVsbG8sIHdvcmxkLg%3D%3D")
+        assert result.media_type == "text/plain"
+        assert result.data == b"Hello, world."
+
     @pytest.mark.parametrize(
         "uri",
         [
