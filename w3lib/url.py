@@ -434,7 +434,9 @@ def url_query_cleaner(  # pylint: disable=too-many-locals
 
     Parameter names are decoded (percent-encoding and ``+`` as a space) before
     being compared with *parameterlist*, but their original spelling is kept in
-    the output.
+    the output. The entries of *parameterlist* are decoded the same way, so
+    ``["a+b"]`` means ``a b`` and does not match ``?a%2Bb=1``. A literal ``+``
+    or ``%`` in a name must be passed encoded, e.g. ``["a%2Bb"]``.
 
     >>> w3lib.url.url_query_cleaner("product.html?%69d=200&foo=bar", ['id'])
     'product.html?%69d=200'
@@ -467,7 +469,6 @@ def url_query_cleaner(  # pylint: disable=too-many-locals
             )
             break
 
-    # Checking the whole query once is cheaper than checking each name.
     decode_names = "%" in query or "+" in query
 
     seen: set[str] | None = set() if unique else None
