@@ -25,6 +25,7 @@ classifiers = [
     "Programming Language :: Python :: Implementation :: CPython",
     "Topic :: Internet :: WWW/HTTP",
     "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
 ]
 requires-python = ">=3.11"
 dependencies = ["frostwork>=0.2.2"]
@@ -67,6 +68,14 @@ filename = "NEWS"
 search = "\\(unreleased\\)$"
 replace = "({now:%Y-%m-%d})"
 regex = true
+
+[tool.pytest.ini_options]
+# Warnings are errors. When a new warning turns the suite red, fix it if it
+# comes from w3lib, and otherwise add the narrowest possible ignore *after*
+# "error", since the last matching filter wins.
+filterwarnings = [
+    "error",
+]
 
 [tool.coverage.run]
 branch = true
