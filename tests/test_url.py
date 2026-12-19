@@ -1123,6 +1123,38 @@ class TestUrl:
             == "HTTPS://www.example.com"
         )
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "git+ssh://example.com/repo",
+            "chrome-extension://abc/page.html",
+            "custom.scheme://example.com/path",
+            "GIT+HTTPS://example.com/repo?ref=main#readme",
+            "a+1-b.c://example.com",
+        ],
+    )
+    def test_add_http_if_no_scheme_preserves_compound_schemes(self, url):
+        assert add_http_if_no_scheme(url) == url
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("example.com:8080/path", "http://example.com:8080/path"),
+            ("1invalid://example.com", "http://1invalid://example.com"),
+            ("invalid_scheme://example.com", "http://invalid_scheme://example.com"),
+            ("éxample://example.com", "http://éxample://example.com"),
+        ],
+    )
+    def test_add_http_if_no_scheme_requires_valid_scheme(self, url, expected):
+        assert add_http_if_no_scheme(url) == expected
+
+    @pytest.mark.parametrize("length", [1000, 2000, 4000])
+    @pytest.mark.parametrize("suffix", ["://example.com", "/path"])
+    def test_add_http_if_no_scheme_long_scheme(self, length, suffix):
+        url = "git+" * length + suffix
+        expected = url if suffix.startswith("://") else "http://" + url
+        assert add_http_if_no_scheme(url) == expected
+
     def test_url_query_parameter(self):
         assert url_query_parameter("product.html?id=200&foo=bar", "id") == "200"
         assert (
