@@ -56,3 +56,10 @@ jobs:
 
             - name: Upload coverage report
               uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+
+            - name: Upload test results
+              if: ${{ !cancelled() }}
+              uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+              with:
+                  report_type: test_results
+                  files: test-results.xml
