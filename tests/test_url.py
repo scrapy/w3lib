@@ -1122,6 +1122,19 @@ class TestUrl:
             add_http_if_no_scheme("HTTPS://www.example.com")
             == "HTTPS://www.example.com"
         )
+        assert (
+            add_http_if_no_scheme("git+ssh://example.com/repo")
+            == "git+ssh://example.com/repo"
+        )
+        assert (
+            add_http_if_no_scheme("chrome-extension://abc/page.html")
+            == "chrome-extension://abc/page.html"
+        )
+        assert (
+            add_http_if_no_scheme("coap+sms://example.com")
+            == "coap+sms://example.com"
+        )
+        assert add_http_if_no_scheme("h323://example.com") == "h323://example.com"
 
     def test_url_query_parameter(self):
         assert url_query_parameter("product.html?id=200&foo=bar", "id") == "200"
