@@ -83,6 +83,16 @@ class TestRemoveEntities:
             == "\u00a3 &amp; &lt; &amp;"
         )
 
+    @pytest.mark.parametrize("fill", ["a", "α", "🐍"])
+    def test_sparse_entities(self, fill: str) -> None:
+        body = fill * 300
+        text = f"&amp;& {body}&#x1F600;&LT;&bogus;{body}&"
+        assert replace_entities(text, keep=["lt"]) == f"&& {body}😀&LT;{body}&"
+
+    def test_linear_dense_entities(self) -> None:
+        text = "&amp;& &gt;" * 4000
+        assert replace_entities(text, keep=["gt"]) == "&& &gt;" * 4000
+
     def test_non_ascii_digits(self):
         # character references are ASCII digits only, so these are plain text
         assert (
@@ -204,12 +214,31 @@ class TestReplaceTags:
     def test_token_inserted_literally(self, token: str) -> None:
         assert replace_tags("a<b>c", token) == f"a{token}c"
 
+    @pytest.mark.parametrize(
+        ("text", "replaced", "removed"),
+        [
+            ("α<1>β</1>🐍", "α<1>β|🐍", "αβ🐍"),
+            ("<?xml?><!doctype html></>", "<?xml?>||", "</>"),
+            ("<a x= \t\"1>2\" y='3<4'>é</a><", "|é|<", "é<"),
+            ("x<b></b></", "x||</", "x</"),
+            ("x<a title='unfinished>y", "x|y", "xy"),
+        ],
+    )
+    def test_tag_boundaries(self, text: str, replaced: str, removed: str) -> None:
+        assert replace_tags(text, "|") == replaced
+        assert remove_tags(text) == removed
+
     def test_replace_tags_no_catastrophic_backtracking(self):
         evil = "<a" * 50000
         start = time.process_time()
         assert replace_tags(evil) == evil  # incomplete tags (no ">") are untouched
         assert replace_tags(evil + "<b>x</b>") == evil + "x"
         assert time.process_time() - start < 2
+
+    def test_linear_quoted_brackets(self) -> None:
+        text = '<a title="a>b">x</a>' * 4000
+        assert replace_tags(text, r"\1") == r"\1x\1" * 4000
+        assert remove_tags(text) == "x" * 4000
 
 
 class TestRemoveComments:
@@ -254,6 +283,13 @@ class TestRemoveComments:
     )
     def test_comment_closers(self, text, expected):
         assert remove_comments(text) == expected
+
+    def test_sparse_comments(self) -> None:
+        text = "π🐍" * 200
+        assert remove_comments(f"<!-->{text}<!--x--!>{text}<!--") == text * 2
+
+    def test_linear_dense_comments(self) -> None:
+        assert remove_comments("<!--x--><p>" * 4000 + "<!--") == "<p>" * 4000
 
 
 class TestRemoveTags:
@@ -421,6 +457,18 @@ class TestRemoveTagsWithContent:
             == "<span></span>"
         )
 
+    @pytest.mark.parametrize(
+        "opening",
+        [
+            '<SCRIPT src="a.js">',
+            '<script title="></script>">',
+            "<script title='a<b'>",
+        ],
+    )
+    def test_long_element(self, opening: str) -> None:
+        text = f"α{opening}{'x' * 300}</scriptx></ScRiPt >🐍<script/>"
+        assert remove_tags_with_content(text, ("script",)) == "α🐍"
+
     def test_lt_in_quoted_attribute_value(self) -> None:
         assert (
             remove_tags_with_content(
@@ -540,6 +588,11 @@ class TestRemoveTagsWithContent:
 
 
 class TestReplaceEscapeChars:
+    @pytest.mark.parametrize("gap", [1, 200])
+    def test_interleaved_escapes(self, gap: int) -> None:
+        text = "🐍" * gap
+        assert replace_escape_chars(f"\t{text}\r\n{text}\n" * 50) == text * 100
+
     def test_returns_unicode(self):
         # make sure it always return unicode
         assert isinstance(replace_escape_chars(b"no ec"), str)
