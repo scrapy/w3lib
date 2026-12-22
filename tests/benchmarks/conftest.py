@@ -15,14 +15,15 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
-    if backend := metafunc.config.getoption("w3lib_backend"):
-        metafunc.parametrize("backend", [backend], indirect=True)
+    if metafunc.config.getoption("w3lib_backend") == "cython":
+        metafunc.parametrize("backend", ["cython"], indirect=True)
 
 
 @pytest.fixture(scope="session", autouse=True)
 def backend(request: pytest.FixtureRequest) -> None:
-    if not hasattr(request, "param"):
+    selected = request.config.getoption("w3lib_backend")
+    if selected is None:
         return
     from w3lib import _url  # noqa: PLC0415
 
-    assert _url.IS_COMPILED is (request.param == "cython"), _url.__file__
+    assert _url.IS_COMPILED is (selected == "cython"), _url.__file__
