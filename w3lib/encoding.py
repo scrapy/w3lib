@@ -20,6 +20,13 @@ from frostwork.encoding import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from w3lib import _cython as cython
+else:
+    try:
+        import cython
+    except ModuleNotFoundError:
+        from w3lib import _cython as cython
+
 # The value ends at whitespace, ";", "," or the end of the header. Comma is
 # not parameter syntax; stopping the value at "," approximates Fetch's
 # "extract a MIME type" for comma-joined duplicate headers, keeping the first
@@ -56,6 +63,7 @@ def _quoted_aware_charset(content_type: str) -> str | None:
     return None
 
 
+@cython.ccall
 def http_content_type_encoding(content_type: str | None) -> str | None:
     """Extract the encoding in the content-type header
 
@@ -103,7 +111,7 @@ def html_body_declared_encoding(html_body_str: str | bytes) -> str | None:
     if isinstance(html_body_str, str):
         html_body_str = html_body_str.encode("utf-8", "replace")
     name = declared_encoding(html_body_str)
-    return None if name is None else codec_name(name)
+    return None if name is None else resolve_encoding(name)
 
 
 _DEPRECATED_ENCODING_TRANSLATION = {
@@ -216,7 +224,7 @@ def html_encoding(
     'cp1252'
     """
     enc = http_content_type_encoding(content_type_header)
-    return cast("str", codec_name(detect_encoding(html_body_str, enc, url=url)))
+    return cast("str", resolve_encoding(detect_encoding(html_body_str, enc, url=url)))
 
 
 def html_to_unicode(
@@ -275,11 +283,11 @@ def html_to_unicode(
     bom = bom_encoding(html_body_str)
     if bom is not None:
         name, length = bom
-        return cast("str", codec_name(name)), decode(html_body_str[length:], name)
+        return cast("str", resolve_encoding(name)), decode(html_body_str[length:], name)
     enc = http_content_type_encoding(content_type_header)
     if auto_detect_fun is None and default_encoding is None:
         name = detect_encoding(html_body_str, enc, url=url)
-        return cast("str", codec_name(name)), decode(html_body_str, name)
+        return cast("str", resolve_encoding(name)), decode(html_body_str, name)
     warnings.warn(
         "The default_encoding and auto_detect_fun parameters of "
         "w3lib.encoding.html_to_unicode() are deprecated.",
