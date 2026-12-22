@@ -1486,6 +1486,23 @@ class TestUrl:
         with pytest.raises(OSError, match="non-local host"):
             file_uri_to_path(uri)
 
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            "https://localhost/etc/passwd",
+            "https:///etc/passwd",
+            "http://localhost/etc/passwd",
+            "ftp://localhost/etc/passwd",
+            "https:/etc/passwd",
+            "https:etc/passwd",
+            "data:///etc/passwd",
+            "HTTPS://LOCALHOST/etc/passwd",
+        ],
+    )
+    def test_file_uri_to_path_non_file_scheme(self, uri):
+        with pytest.raises(OSError, match="non-file scheme"):
+            file_uri_to_path(uri)
+
     def test_file_uri_to_path(self):
         if os.name == "nt":
             assert (

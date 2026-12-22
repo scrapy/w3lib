@@ -578,9 +578,13 @@ def file_uri_to_path(uri: str) -> str:
 
     A host other than ``localhost`` names a file on that host: on Windows the
     result is a UNC path, and elsewhere :exc:`OSError` is raised, as
-    :func:`urllib.request.url2pathname` does since Python 3.14.
+    :func:`urllib.request.url2pathname` does since Python 3.14. An explicit
+    scheme other than ``file`` is also rejected; input without a scheme is
+    treated as a path, as before.
     """
     parsed = _urlparse(uri)
+    if parsed.scheme not in ("", "file"):
+        raise OSError(f"Bad URL: {uri} has a non-file scheme")
     path = parsed.path
     if parsed.netloc and parsed.netloc.lower() != "localhost":
         if os.name != "nt":
