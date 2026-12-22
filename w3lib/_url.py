@@ -18,6 +18,14 @@ if TYPE_CHECKING:
     from collections.abc import Generator
     from urllib.parse import _QueryType
 
+    from w3lib import _cython as cython
+else:
+    try:
+        import cython
+    except ModuleNotFoundError:
+        from w3lib import _cython as cython
+
+IS_COMPILED = cython.compiled
 _IS_WINDOWS = os.name == "nt"
 
 

@@ -40,15 +40,21 @@ Tracker = "https://github.com/scrapy/w3lib/issues"
 [tool.hatch.version]
 path = "w3lib/__init__.py"
 
+[tool.hatch.build]
+exclude = ["/w3lib/_compiled"]
+
 [tool.hatch.build.targets.sdist]
 include = [
     "/docs",
+    "/hatch_build.py",
     "/w3lib",
     "/tests",
     "/NEWS",
     "/codecov.yml",
     "/tox.ini",
 ]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
 
 [tool.bumpversion]
 current_version = "2.6.0"

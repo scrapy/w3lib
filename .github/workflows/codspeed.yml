@@ -11,6 +11,8 @@ on:
             - tests/benchmarks/**
             - .github/workflows/codspeed.yml
             - pyproject.toml
+            - hatch_build.py
+            - tox.ini
     workflow_dispatch:
 
 concurrency:
@@ -23,6 +25,12 @@ permissions:
 jobs:
     benchmark:
         runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                backend: [python, cython]
+        env:
+            TOXENV: benchmark-${{ matrix.backend }}
 
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,9 +45,9 @@ jobs:
               run: |
                   pip install --upgrade pip
                   pip install --upgrade tox
-                  tox -n -e benchmark
+                  tox -n
             - name: Run benchmarks
               uses: CodSpeedHQ/action@b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c # v5.8.0
               with:
                   mode: simulation
-                  run: tox -e benchmark
+                  run: tox --skip-pkg-install
