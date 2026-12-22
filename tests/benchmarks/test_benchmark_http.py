@@ -128,3 +128,8 @@ def test_benchmark_http(
     def factory():
         for args, kwargs in BENCHMARK_CASES[func]:
             func(*args, **kwargs)
+
+
+def test_many_headers(benchmark: BenchmarkFixture) -> None:
+    raw = b"".join(f"X-Field-{i}: value\r\n".encode() for i in range(60))
+    benchmark(headers_raw_to_dict, raw)

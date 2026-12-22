@@ -1,5 +1,8 @@
 from collections import OrderedDict
 
+import pytest
+from hypothesis import given, strategies as st
+
 from w3lib.http import (
     HeadersDictInput,
     basic_auth_header,
@@ -48,6 +51,30 @@ class TestHttp:
             b"Cache-Control": [b"no-cache", b"no-store"],
         }
         assert headers_raw_to_dict(raw) == dct
+
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            (b"no separator", {}),
+            (b"\n : \r\n", {b"": [b""]}),
+            (b"\tX\v:\f a:b\r\nX:\xff\x00", {b"X": [b"a:b", b"\xff\x00"]}),
+            (b"bad\nx:y\rz:z\nbad", {b"x": [b"y\rz:z"]}),
+        ],
+    )
+    def test_header_boundaries(self, data, expected):
+        assert headers_raw_to_dict(data) == expected
+
+    def test_header_subclass(self) -> None:
+        class Headers(bytes):
+            __slots__ = ()
+
+        assert headers_raw_to_dict(Headers(b"X: value")) == {b"X": [b"value"]}
+
+    @given(st.binary(), st.binary())
+    def test_binary_header(self, key: bytes, value: bytes) -> None:
+        key = key.replace(b"\n", b"").replace(b":", b"")
+        value = value.replace(b"\n", b"")
+        assert headers_raw_to_dict(key + b":" + value) == {key.strip(): [value.strip()]}
 
     def test_headers_dict_to_raw(self):
         dct = OrderedDict([(b"Content-type", b"text/html"), (b"Accept", b"gzip")])
