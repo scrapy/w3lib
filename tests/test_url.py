@@ -31,9 +31,11 @@ from w3lib._url import (
     _parse_qs,
     _parse_qsl,
     _quote,
+    _quote_into,
     _split_params,
     _unquote,
     _unquote_plus,
+    _urlencode,
     _urlparse,
     _urlsplit,
     _urlunparse,
@@ -2581,6 +2583,55 @@ class TestPrivateHelpers:
 
 
 class TestPrivateHelpersProperties:
+    @pytest.mark.parametrize(
+        ("data", "safe", "plus", "expected"),
+        [
+            (b"", b"", False, b""),
+            (b"\x00 +/\xff", b"/", True, b"%00+%2B/%FF"),
+            (b" +", b" ", True, b" %2B"),
+            (b"\xff", b"\xff", False, b"\xc3\xbf"),
+        ],
+    )
+    def test_quote_into(self, data, safe, plus, expected):
+        output = bytearray(b"prefix:")
+        _quote_into(data, output, safe, plus)
+        assert output == b"prefix:" + expected
+        assert _quote(data, safe, plus) == expected
+
+    @example(bytes(range(256)))
+    @given(st.binary())
+    def test_binary_round_trip(self, data: bytes) -> None:
+        assert _unquote(_quote(data)) == data
+        assert _unquote_plus(_quote(data, quote_plus=True)) == data
+
+    @pytest.mark.parametrize(
+        "data",
+        [b"%", b"%a", b"+%", b"%+2", b"%%2b+", b"%zz%fF%00+", b"%\xff\x00"],
+    )
+    def test_unquote_bytearray(self, data: bytes) -> None:
+        buffer = bytearray(data)
+        assert _unquote(buffer) == unquote_to_bytes(data)
+        assert _unquote_plus(buffer) == unquote_to_bytes(data.replace(b"+", b" "))
+        assert buffer == data
+
+    def test_parse_query_bytes(self) -> None:
+        assert _parse_qs(b"a=b::a=%00+%2B", separator=b"::") == {
+            b"a": [b"b", b"\x00 +"]
+        }
+
+    def test_encode_mapping(self) -> None:
+        assert _urlencode({"x": "a b", "y": 2}, b"::") == b"x=a+b::y=2"
+        assert _urlencode([(b"", b""), (b"+", b"\xff")]) == b"=&%2B=%FF"
+
+    def test_string_subclass(self) -> None:
+        class URL(str):
+            __slots__ = ()
+
+        assert (
+            safe_url_string(URL("https://example.com/a b"))
+            == "https://example.com/a%20b"
+        )
+
     @example("/")
     @given(st.text())
     def test_quote_matches_stdlib(self, data: str) -> None:

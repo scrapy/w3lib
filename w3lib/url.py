@@ -595,7 +595,9 @@ def any_to_uri(uri_or_path: str) -> str:
     """
     if os.path.splitdrive(uri_or_path)[0]:
         return path_to_file_uri(uri_or_path)
-    return uri_or_path if _urlparse(uri_or_path)[0] else path_to_file_uri(uri_or_path)
+    return (
+        uri_or_path if _urlsplit(uri_or_path).scheme else path_to_file_uri(uri_or_path)
+    )
 
 
 def add_http_if_no_scheme(url: str) -> str:
