@@ -63,16 +63,8 @@ environment = { W3LIB_BUILD_CYTHON = "1" }
 test-requires = ["pytest", "hypothesis>=6.148.0"]
 test-sources = ["tests"]
 test-command = [
-    'python -I -c "from w3lib import _url; assert _url.IS_COMPILED, _url.__file__"',
-    "python -I -m pytest --import-mode=importlib --ignore=tests/benchmarks tests",
-    """\
-    python -I -c "\
-        import os, pytest; \
-        os.environ['W3LIB_USE_COMPILED'] = '0'; \
-        from w3lib import _url; \
-        assert not _url.IS_COMPILED; \
-        raise SystemExit(pytest.main(['--import-mode=importlib', '--ignore=tests/benchmarks', 'tests']))"\
-    """,
+    "python -I tests/run_wheel.py compiled",
+    "python -I tests/run_wheel.py python",
 ]
 
 [tool.bumpversion]
