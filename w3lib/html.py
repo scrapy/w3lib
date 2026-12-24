@@ -8,6 +8,7 @@ import functools
 import re
 import warnings
 from html.entities import html5
+from itertools import compress
 from typing import TYPE_CHECKING, Any, AnyStr
 
 from frostwork import navigation
@@ -15,8 +16,13 @@ from frostwork import navigation
 from w3lib._url import _SCHEME_RE
 from w3lib._util import (
     _COMMENT,
+    _ELEMENT_NAME,
     _OTHER_TAG,
+    _RAW_TEXT_CONTENT,
+    _RAW_TEXT_START,
+    _TAG_ATTRIBUTES,
     _TAG_REST,
+    _TAG_START,
     _attr_re,
     _scannable,
     iter_tag_attributes,
@@ -43,7 +49,11 @@ _ent_re = re.compile(
 # value, a single-quoted value or neither, which gives a tag body a single
 # parse and hence nothing to backtrack into.
 _TAG_BODY = r"""[^<>=]*(?:(?:=\s*"[^"]*"|=\s*'[^']*'|=(?!\s*["']))[^<>=]*)*"""
-# Only a tag named the way an HTML element is gets its body read that way.
+# _TAG_NAME, _tag_re and _tags_re are the secondary reading of replace_tags()
+# and remove_tags(), where a tag ends at the next "<" or ">" instead. They read
+# the text from the "<" of a tag that the scan below leaves without a ">", and
+# the content of a raw text element. Only a tag named the way an HTML element
+# is gets its body read that way.
 # Pairing quotes across a "<" that opens no tag, e.g. the one in "i<n" inside a
 # script, would take the tag to the far side of the next quote, and past every
 # tag in between. A name is pinned to its full length, as below, so that the
@@ -59,6 +69,32 @@ _TAG_NAME = r"""[a-zA-Z][a-zA-Z0-9]*(?![^\t\n\f\r <>/])"""
 # the case of most tags.
 _tag_re = re.compile(
     rf"""<[a-zA-Z/!][^<>=]*>|</?{_TAG_NAME}{_TAG_BODY}>|<[a-zA-Z/!][^<>]*>""",
+    re.ASCII,
+)
+# replace_tags() and remove_tags() read a tag whose name starts with a letter
+# as the HTML tokenizer does: the name, then the attributes, up to the first
+# ">" outside a quoted value, with a "<" in the name or in an attribute read as
+# part of the tag. In '<img src=x onerror="f()" <b>', "<b" is an attribute name
+# of the <img>, so ending the tag at that "<" would leave the <img> in the
+# text. The start tag of an element that holds text and not markup, e.g. a
+# <script>, is matched with the content of the element, which bounds the tags
+# read out of it at its end tag: the "<" of "i<n" in a script opens no tag, and
+# a tag read from it must not swallow the "</script>". That content is markup
+# again once the start tag is gone, so its own tags are read within that bound,
+# with the patterns above, which leave the "<" of "i<n" and the script text
+# around it alone.
+# A tag that the text ends without a ">" inside matches the unclosed
+# alternative, which captures it, and the text from its "<" on is read with
+# those patterns as well. Reading that tag once, instead of from every "<" in
+# it, keeps the scan linear.
+# The content group is last and empty where no raw text element started, so
+# that split() gives the same three groups for every tag.
+_tag_scan_re = re.compile(
+    rf"<(?:{_RAW_TEXT_START}"
+    rf"|{_TAG_START}{_TAG_ATTRIBUTES}>"
+    rf"|[/!][^<>]*>"
+    rf"|(?P<unclosed>{_TAG_START}{_TAG_ATTRIBUTES}\Z))"
+    rf"(?P<text>(?(raw){_RAW_TEXT_CONTENT}))",
     re.ASCII,
 )
 # Tag syntax is ASCII, and re.ASCII holds the scan patterns of this module to
@@ -196,6 +232,14 @@ _tags_re = re.compile(
     >               # closing angle bracket
     """,
     re.IGNORECASE | re.VERBOSE | re.ASCII,
+)
+# The content group is in the raw text alternative, so that the last group a
+# match sets names its kind.
+_tags_scan_re = re.compile(
+    rf"<(?:{_RAW_TEXT_START}(?P<text>{_RAW_TEXT_CONTENT})"
+    rf"|/?(?P<named>{_ELEMENT_NAME}){_TAG_ATTRIBUTES}(?:>|(?P<unclosed>\Z))"
+    r"|/?(?P<name>[^ <>/][^\t\n\f\r <>/]*+)[^<>]*>)",
+    re.IGNORECASE | re.ASCII,
 )
 _meta_start_re = re.compile(r"<meta[\t\n\f\r /]", re.IGNORECASE | re.ASCII)
 _meta_start_bytes_re = re.compile(rb"<meta[\t\n\f\r /]", re.IGNORECASE)
@@ -339,9 +383,37 @@ def replace_tags(
 
     """
 
-    # re.sub() processes backslash escapes in a string replacement, so double
-    # them to insert the token literally.
-    return _tag_re.sub(token.replace("\\", r"\\"), to_unicode(text, encoding))
+    text = to_unicode(text, encoding)
+    if "<" not in text:
+        return text
+    # split() gives the three groups of the scan after the text before each
+    # tag: the name of a raw text element, the tag that the text ends inside,
+    # if it is this one, and the content of the element. The name drops out,
+    # the tag becomes the token and the parts are joined in C.
+    parts = _tag_scan_re.split(text)
+    tags = len(parts) // 4
+    if not tags:
+        return text
+    raw = parts[1::4]
+    unclosed = parts[-3]
+    # No tag opened a raw text element and none is missing its ">", so every
+    # group is empty and the text between the tags joins with the token.
+    if unclosed is None and raw.count(None) == tags:
+        return token.join(parts[::4])
+    parts[1::4] = [""] * tags
+    parts[2::4] = [token] * tags
+    # sub() takes the token as a replacement template, so its backslashes are
+    # doubled to insert it literally, as join() does.
+    template = token.replace("\\", r"\\")
+    if unclosed is not None:
+        parts[-3] = _tag_re.sub(template, "<" + unclosed)
+    # The content of a raw text element is markup again once the start tag of
+    # the element is gone, and its tags are read up to the end tag bounding it.
+    for index in compress(range(3, len(parts), 4), raw):
+        content = parts[index]
+        if "<" in content:
+            parts[index] = _tag_re.sub(template, content)
+    return "".join(parts)
 
 
 _REMOVECOMMENTS_RE = re.compile(_COMMENT)
@@ -361,10 +433,43 @@ def remove_comments(text: str | bytes, encoding: str | None = None) -> str:
     return _REMOVECOMMENTS_RE.sub("", utext)
 
 
-def _remove_tag(
+def _remove_plain_tag(
     m: re.Match[str], which_ones: set[str] | tuple[()], keep: set[str] | tuple[()]
 ) -> str:
     tag = (m.group("named") or m.group("name")).lower()
+
+    should_remove = tag in which_ones if which_ones else tag not in keep
+
+    return "" if should_remove else m.group(0)
+
+
+def _remove_tag(
+    m: re.Match[str], which_ones: set[str] | tuple[()], keep: set[str] | tuple[()]
+) -> str:
+    # The last group the match sets names its kind.
+    kind = m.lastgroup
+    if kind == "unclosed":
+        return _tags_re.sub(
+            functools.partial(_remove_plain_tag, which_ones=which_ones, keep=keep),
+            m.group(0),
+        )
+    if kind == "text":
+        tag = m["raw"].lower()
+
+        should_remove = tag in which_ones if which_ones else tag not in keep
+
+        # The content of the element is markup again once its start tag is
+        # gone, and the tags in it are read up to the end tag that bounds it.
+        content = m["text"]
+        if "<" in content:
+            content = _tags_re.sub(
+                functools.partial(_remove_plain_tag, which_ones=which_ones, keep=keep),
+                content,
+            )
+        if should_remove:
+            return content
+        return m.group(0)[: m.start("text") - m.start()] + content
+    tag = (m["named"] or m["name"]).lower()
 
     should_remove = tag in which_ones if which_ones else tag not in keep
 
@@ -426,7 +531,7 @@ def remove_tags(
     if tags and kept:
         raise ValueError("Cannot use both which_ones and keep")
 
-    return _tags_re.sub(
+    return _tags_scan_re.sub(
         functools.partial(_remove_tag, which_ones=tags, keep=kept),
         to_unicode(text, encoding),
     )
