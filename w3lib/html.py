@@ -249,12 +249,16 @@ HTML5_WHITESPACE = " \t\n\r\x0c"
 
 
 if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
+    # For short inputs the built-in substitutions avoid setting up a scan.
+    _SHORT_TEXT = 256
 
     @cython.cfunc
     @cython.inline
     @cython.annotation_typing(True)
     def _dense(count: cython.Py_ssize_t, pos: cython.Py_ssize_t) -> cython.bint:
-        """Prefer bulk substitution for frequent matches after a short sample."""
+        """Switch to bulk substitution for frequent matches."""
+        # Sample 64 candidates so a short cluster at the start has less weight.
+        # Below 32 characters per candidate, processing small slices adds up.
         return count >= 64 and count > pos // 32
 
     @cython.cfunc
@@ -364,7 +368,7 @@ def replace_entities(
         cython.compiled
         and not TYPE_CHECKING
         and PyUnicode_CheckExact(utext)
-        and len(utext) > 256
+        and len(utext) > _SHORT_TEXT
     ):  # pragma: no cover
         return _sub_markup(utext, "&", _ent_re, convert_entity)
     return _ent_re.sub(convert_entity, utext)
@@ -503,7 +507,7 @@ def remove_comments(text: str | bytes, encoding: str | None = None) -> str:
         cython.compiled
         and not TYPE_CHECKING
         and PyUnicode_CheckExact(utext)
-        and len(utext) > 256
+        and len(utext) > _SHORT_TEXT
     ):  # pragma: no cover
         return _sub_markup(utext, "<!--", _REMOVECOMMENTS_RE, None)
     return _REMOVECOMMENTS_RE.sub("", utext)
@@ -655,17 +659,15 @@ def _remove_elements(utext: str, tags_tuple: tuple[str, ...]) -> str:
         tag = start.group("tag").lower()
         if tag in next_end_tag and next_end_tag[tag] is None:
             match = self_closing_tag.match(utext, pos)
+        elif (
+            cython.compiled
+            and not TYPE_CHECKING
+            and simple
+            and tag not in next_end_tag
+            and (end_tag := _closing_tag(utext, start.end(), end_tags[tag]))
+        ):  # pragma: no cover
+            match = end_tag
         else:
-            if (
-                cython.compiled
-                and not TYPE_CHECKING
-                and simple
-                and tag not in next_end_tag
-                and (match := _closing_tag(utext, start.end(), end_tags[tag]))
-            ):  # pragma: no cover
-                output.append(utext[last:pos])
-                last = pos = match.end()
-                continue
             match = element.match(utext, pos)
             if match is None or match.group("tag2") is not None:
                 end_tag = next_end_tag.get(tag)
@@ -772,7 +774,7 @@ def replace_escape_chars(
             and PyUnicode_CheckExact(replace_by)
             and not replace_by
         )
-        if strip_defaults and PyUnicode_CheckExact(utext) and len(utext) > 256:
+        if strip_defaults and PyUnicode_CheckExact(utext) and len(utext) > _SHORT_TEXT:
             stripped = _strip_escapes(utext)
             if stripped is not None:
                 return stripped
