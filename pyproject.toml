@@ -56,6 +56,25 @@ include = [
 
 [tool.hatch.build.targets.wheel.hooks.custom]
 
+[tool.cibuildwheel]
+build = "cp3{11,12,13,14,15}-*"
+archs = ["native"]
+environment = { W3LIB_BUILD_CYTHON = "1" }
+test-requires = ["pytest", "hypothesis>=6.148.0"]
+test-sources = ["tests"]
+test-command = [
+    'python -I -c "from w3lib import _url; assert _url.IS_COMPILED, _url.__file__"',
+    "python -I -m pytest --import-mode=importlib --ignore=tests/benchmarks tests",
+    """\
+    python -I -c "\
+        import os, pytest; \
+        os.environ['W3LIB_USE_COMPILED'] = '0'; \
+        from w3lib import _url; \
+        assert not _url.IS_COMPILED; \
+        raise SystemExit(pytest.main(['--import-mode=importlib', '--ignore=tests/benchmarks', 'tests']))"\
+    """,
+]
+
 [tool.bumpversion]
 current_version = "2.6.0"
 commit = true

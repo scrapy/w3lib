@@ -37,6 +37,10 @@ Install
 Optional Cython extensions
 --------------------------
 
+For releases, cibuildwheel builds CPython wheels for Linux, macOS and
+Windows on x86-64 and ARM64. For other platforms, pip can install the
+pure Python wheel.
+
 To compile w3lib from a checkout, install a C compiler and the Python
 development headers, then run ``W3LIB_BUILD_CYTHON=1 pip install .``.
 Use ``W3LIB_BUILD_CYTHON=1 pip install -e .`` to run the extensions from
