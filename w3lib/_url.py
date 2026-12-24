@@ -146,8 +146,9 @@ def _safe_table(safe: bytes = RFC3986_UNRESERVED) -> bytes:
     return bytes(table)
 
 
-@functools.cache
-def _quote_table(safe: bytes = b"", quote_plus: bool = False) -> tuple[bytes, ...]:
+def _build_quote_table(
+    safe: bytes = b"", quote_plus: bool = False
+) -> tuple[bytes, ...]:
     """Precompute encoding rules for all 256 byte values.
 
     Decision table:
@@ -198,7 +199,7 @@ if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
         # Each entry holds a length and up to three output bytes.
         return b"".join(
             bytes((len(item),)) + item.ljust(3, b"\0")
-            for item in _quote_table(safe, quote_plus)
+            for item in _build_quote_table(safe, quote_plus)
         )
 
     @cython.cfunc
@@ -273,6 +274,9 @@ if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
             i += 1
             j += 1
         return result[:j]
+
+else:
+    _quote_table = functools.cache(_build_quote_table)
 
 
 @cython.ccall
