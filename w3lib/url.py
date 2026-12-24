@@ -982,9 +982,14 @@ def _normalize_ipv6_host(netloc: str) -> str:
     return f"{netloc[:bracket_start]}[{address}]{netloc[bracket_end + 1 :]}"
 
 
+# a literal "%" that unquoting a following hex digit would turn into an escape
+_STRAY_PERCENT_RE = re.compile(r"%(?=[0-9A-Fa-f]?%(?:3[0-9]|[46][1-6]))")
+
+
 def _unquotepath(path: str) -> bytes:
     if "%" not in path:
         return path.encode()
+    path = _STRAY_PERCENT_RE.sub("%25", path)
     # standard lib's unquote() does not work for non-UTF-8
     # percent-escaped characters, they get lost.
     # e.g., '%a3' becomes 'REPLACEMENT CHARACTER' (U+FFFD)

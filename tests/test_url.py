@@ -2076,6 +2076,23 @@ class TestCanonicalizeUrl:
         # double-encoded percent must stay double-encoded
         assert canonicalize_url("http://foo.com/%2525") == "http://foo.com/%2525"
 
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("%%41a", "%25Aa"),
+            ("%%32F", "%252F"),
+            ("%2%46", "%252F"),
+            ("%%34%31", "%2541"),
+            ("100%", "100%"),
+            ("%%41", "%25A"),
+            ("%%20", "%%20"),
+        ],
+    )
+    def test_stray_percent_before_quoted_hex_digit(self, path, expected):
+        url = canonicalize_url(f"http://example.com/{path}")
+        assert url == f"http://example.com/{expected}"
+        assert canonicalize_url(url) == url
+
     def test_quoted_semicolon(self):
         # a quoted semicolon (%3B) must stay encoded
         assert canonicalize_url("http://foo.com/x%3B") == "http://foo.com/x%3B"
