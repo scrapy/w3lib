@@ -42,6 +42,7 @@ _HEADER_PARAMETER_RE = re.compile(
     r"|(?P<token>[^;,\s]*))"
 )
 _ENCODING_LABEL_RE = re.compile(r"[\w-]+")
+_QUOTED_PAIR_RE = re.compile(r"\\(.)")
 
 
 def _quoted_aware_charset(content_type: str) -> str | None:
@@ -51,6 +52,10 @@ def _quoted_aware_charset(content_type: str) -> str | None:
         label = match.group("quoted")
         if label is None:
             label = match.group("token")
+        else:
+            # A quoted-string's backslash escapes the character that follows,
+            # so a quoted-pair is not part of the value.
+            label = _QUOTED_PAIR_RE.sub(r"\1", label)
         if _ENCODING_LABEL_RE.fullmatch(label):
             return resolve_encoding(label)
     return None
@@ -73,6 +78,10 @@ def http_content_type_encoding(content_type: str | None) -> str | None:
             # correct; only otherwise walk the parameters.
             if content_type.find('"', 0, match.start()) < 0:
                 return resolve_encoding(match.group(1) or match.group(2))
+            return _quoted_aware_charset(content_type)
+        if '"' in content_type:
+            # The fast pattern does not see a quoted charset that has a
+            # quoted-pair, such as charset="utf\-8".
             return _quoted_aware_charset(content_type)
 
     return None

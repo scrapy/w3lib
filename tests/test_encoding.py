@@ -137,6 +137,30 @@ class TestRequestEncoding:
             )
             == "utf-8"
         )
+        # a backslash in a quoted-string escapes the character after it
+        assert http_content_type_encoding(r'text/html; charset="utf\-8"') == "utf-8"
+        assert http_content_type_encoding(r'text/html; Charset="UTF\-8"') == "utf-8"
+        assert (
+            http_content_type_encoding(r'text/html; charset="iso\-8859\-4"')
+            == "iso8859-4"
+        )
+        assert (
+            http_content_type_encoding(r'text/html; charset="utf\-8"; foo=bar')
+            == "utf-8"
+        )
+        # an escaped quote does not close another parameter's quoted-string
+        assert (
+            http_content_type_encoding(
+                r'text/html; foo="bar\"; charset=utf-7;"; charset=utf-8'
+            )
+            == "utf-8"
+        )
+        assert (
+            http_content_type_encoding(r'text/html; foo="bar\"; charset=utf-7;"')
+            is None
+        )
+        # what a quoted-pair unescapes to must still be an encoding label
+        assert http_content_type_encoding(r'text/html; charset="u\ tf-8"') is None
         # the parameter is still found when the header does not end right
         # after it
         assert (
@@ -471,6 +495,14 @@ class TestHtmlConversion:
         self._assert_encoding("gb2312", b"\xa8D", "gbk", "\u2015")
         self._assert_encoding("gbk", b"\xa8D", "gbk", "\u2015")
         self._assert_encoding("big5", b"\xf9\xda", "big5hkscs", "\u6052")
+        self._assert_encoding(r'"utf\-8"', b"\xc2\xa3", "utf-8", "\xa3")
+
+    def test_http_quoted_pair_charset_header(self):
+        header = r'text/html; charset="utf\-8"'
+        body = b"<meta charset=windows-1252><p>caf\xc3\xa9</p>"
+        encoding, text = html_to_unicode(header, body)
+        assert encoding == "utf-8"
+        assert text == "<meta charset=windows-1252><p>café</p>"
 
     def test_invalid_utf8_encoded_body_with_valid_utf8_BOM(self):
         # unlike scrapy, the BOM is stripped
