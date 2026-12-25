@@ -1111,7 +1111,7 @@ class TestUrl:
         assert not is_url("HTTPS")
         assert not is_url("FILE")
 
-    def test_add_http_if_no_scheme(self):
+    def test_add_http_if_no_scheme(self) -> None:
         assert add_http_if_no_scheme("www.example.com") == "http://www.example.com"
         assert add_http_if_no_scheme("//www.example.com") == "http://www.example.com"
         assert (
@@ -1122,6 +1122,13 @@ class TestUrl:
             add_http_if_no_scheme("HTTPS://www.example.com")
             == "HTTPS://www.example.com"
         )
+
+    @pytest.mark.parametrize(
+        "scheme", ["git+ssh", "chrome-extension", "iris.beep", "coap+tcp"]
+    )
+    def test_add_http_if_no_scheme_compound_scheme(self, scheme: str) -> None:
+        url = f"{scheme}://example.com/path"
+        assert add_http_if_no_scheme(url) == url
 
     def test_url_query_parameter(self):
         assert url_query_parameter("product.html?id=200&foo=bar", "id") == "200"
