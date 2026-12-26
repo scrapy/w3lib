@@ -678,7 +678,8 @@ def parse_data_uri(uri: str | bytes) -> ParseDataURIResult:
     """Parse a data: URI into :class:`ParseDataURIResult`.
 
     Base64 data is decoded the way browsers do it, i.e. ignoring ASCII
-    whitespace and allowing missing ``=`` padding.
+    whitespace and allowing missing ``=`` padding. The URI fragment is not part
+    of the data; a ``#`` in the data must be percent-encoded as ``%23``.
 
     Raise :exc:`ValueError` for invalid data URIs.
     """
@@ -690,6 +691,9 @@ def parse_data_uri(uri: str | bytes) -> ParseDataURIResult:
         raise ValueError("invalid URI")
     if scheme.lower() != b"data":
         raise ValueError("not a data URI")
+
+    # https://fetch.spec.whatwg.org/commit-snapshots/e9460d1b22ead1c6a72eeac37fb2ec0dc01aeb1d/#data-url-processor
+    uri = uri.partition(b"#")[0]
 
     # RFC 3986 section 2.1 allows percent encoding to escape characters that
     # would be interpreted as delimiters, implying that actual delimiters

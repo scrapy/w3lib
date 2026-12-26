@@ -2397,6 +2397,26 @@ class TestDataURI:
         with pytest.raises(ValueError, match="invalid data URI"):
             parse_data_uri(uri)
 
+    @pytest.mark.parametrize(
+        ("uri", "data"),
+        [
+            ("data:text/plain,Hello#frag", b"Hello"),
+            (b"data:text/plain,Hello#frag", b"Hello"),
+            ("data:text/plain,Hello#", b"Hello"),
+            ("data:text/plain,Hello#a#b,c", b"Hello"),
+            ("data:text/plain,Hello%23a#frag", b"Hello#a"),
+            ("data:text/plain,#frag", b""),
+            ("data:;base64,SGVsbG8=#frag", b"Hello"),
+            ("data:;base64,SGVsbG8#frag", b"Hello"),
+        ],
+    )
+    def test_fragment(self, uri, data):
+        assert parse_data_uri(uri).data == data
+
+    def test_comma_in_fragment(self):
+        with pytest.raises(ValueError, match="invalid data URI"):
+            parse_data_uri("data:text/plain#a,b")
+
     def test_wrong_base64_param(self):
         with pytest.raises(ValueError, match="invalid data URI"):
             parse_data_uri("data:text/plain;baes64,SGVsbG8sIHdvcmxkLg%3D%3D")
