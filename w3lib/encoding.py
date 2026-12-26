@@ -51,6 +51,10 @@ def _quoted_aware_charset(content_type: str) -> str | None:
         label = match.group("quoted")
         if label is None:
             label = match.group("token")
+        elif "\\" in label:
+            # An HTTP quoted-pair contributes its escaped character.
+            # https://fetch.spec.whatwg.org/commit-snapshots/a6bf6049c21a475a4eb11e747021201174f1d683/#collect-an-http-quoted-string
+            label = re.sub(r"\\(.)", r"\1", label)
         if _ENCODING_LABEL_RE.fullmatch(label):
             return resolve_encoding(label)
     return None
@@ -73,6 +77,8 @@ def http_content_type_encoding(content_type: str | None) -> str | None:
             # correct; only otherwise walk the parameters.
             if content_type.find('"', 0, match.start()) < 0:
                 return resolve_encoding(match.group(1) or match.group(2))
+            return _quoted_aware_charset(content_type)
+        if "\\" in content_type:
             return _quoted_aware_charset(content_type)
 
     return None
