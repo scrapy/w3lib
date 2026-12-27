@@ -38,7 +38,8 @@ _HEADER_ENCODING_RE = re.compile(
 # to that value and is not a parameter of its own.
 _HEADER_PARAMETER_RE = re.compile(
     r"(?:^|;)[ \t]*(?P<name>[^\s;=]+)="
-    r'(?:"(?P<quoted>[^"\\]*(?:\\.[^"\\]*)*)"(?![^\s;,])'
+    r'(?:"(?P<quoted>[^"\\]*(?:\\[\s\S][^"\\]*)*)'
+    r'(?:"(?![^\s;,])|(?P<invalid>"[^\s;,]|\\?\Z))'
     r"|(?P<token>[^;,\s]*))"
 )
 _ENCODING_LABEL_RE = re.compile(r"[\w-]+")
@@ -46,7 +47,10 @@ _ENCODING_LABEL_RE = re.compile(r"[\w-]+")
 
 def _quoted_aware_charset(content_type: str) -> str | None:
     for match in _HEADER_PARAMETER_RE.finditer(content_type):
-        if match.group("name").lower() != "charset":
+        if (
+            match.group("name").lower() != "charset"
+            or match.group("invalid") is not None
+        ):
             continue
         label = match.group("quoted")
         if label is None:

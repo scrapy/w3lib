@@ -160,6 +160,29 @@ class TestRequestEncoding:
             == "utf-8"
         )
 
+    @pytest.mark.parametrize(
+        ("header", "expected"),
+        [
+            ('text/html; note="bar; charset=windows-1252;', None),
+            (
+                'text/html; note="bar; charset=windows-1252;"junk; charset=utf-8',
+                "utf-8",
+            ),
+            ('text/html; charset="broken; charset=windows-1252;', None),
+            ('text/html; note="x"; charset="latin1"junk; charset=utf-8', "utf-8"),
+            ('text/html; note="bar; charset=windows-1252;\\', None),
+        ],
+        ids=["unclosed", "suffix", "unclosed-charset", "bad-charset", "backslash"],
+    )
+    def test_malformed_quoted_parameter(
+        self, header: str, expected: str | None
+    ) -> None:
+        assert http_content_type_encoding(header) == expected
+
+    def test_linear_unclosed_parameter(self) -> None:
+        header = 'text/html; note="' + (r"x; label=\"" * 4000) + "; charset=utf-8"
+        assert http_content_type_encoding(header) is None
+
     def test_html_body_declared_encoding(self):
         for fragment in self.utf8_fragments:
             encoding = html_body_declared_encoding(fragment)
