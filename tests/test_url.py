@@ -1111,17 +1111,20 @@ class TestUrl:
         assert not is_url("HTTPS")
         assert not is_url("FILE")
 
-    def test_add_http_if_no_scheme(self):
-        assert add_http_if_no_scheme("www.example.com") == "http://www.example.com"
-        assert add_http_if_no_scheme("//www.example.com") == "http://www.example.com"
-        assert (
-            add_http_if_no_scheme("https://www.example.com")
-            == "https://www.example.com"
-        )
-        assert (
-            add_http_if_no_scheme("HTTPS://www.example.com")
-            == "HTTPS://www.example.com"
-        )
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("www.example.com", "http://www.example.com"),
+            ("//www.example.com", "http://www.example.com"),
+            ("https://www.example.com", "https://www.example.com"),
+            ("HTTPS://www.example.com", "HTTPS://www.example.com"),
+            ("git+ssh://example.com/repo", "git+ssh://example.com/repo"),
+            ("chrome-extension://abc/page.html", "chrome-extension://abc/page.html"),
+            ("a.b+c-d://example.com", "a.b+c-d://example.com"),
+        ],
+    )
+    def test_add_http_if_no_scheme(self, url, expected):
+        assert add_http_if_no_scheme(url) == expected
 
     def test_url_query_parameter(self):
         assert url_query_parameter("product.html?id=200&foo=bar", "id") == "200"
