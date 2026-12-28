@@ -2359,6 +2359,10 @@ class TestDataURI:
         assert result.media_type == "text/plain"
         assert result.data == b"Hello, world."
 
+    def test_base64_token_is_case_insensitive(self):
+        result = parse_data_uri("data:text/plain;BASE64,SGVsbG8=")
+        assert result.data == b"Hello"
+
     def test_base64_spaces(self):
         result = parse_data_uri(
             "data:text/plain;base64,SGVsb%20G8sIH%0A%20%20dvcm%20%20%20xk%20Lg%3D%0A%3D"
