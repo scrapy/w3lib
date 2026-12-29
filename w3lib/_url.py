@@ -888,6 +888,77 @@ def _urlsplit(  # pylint: disable=too-many-locals,too-many-statements
     )
 
 
+@cython.ccall
+@cython.locals(resolved=list, segments=list, index=cython.Py_ssize_t)
+def _join_paths(base_path: str, path: str) -> str:
+    """Resolve literal dot segments, retaining repeated slashes in rooted paths."""
+    rooted = path.startswith("/")
+    if not rooted:
+        directory = base_path[: base_path.rfind("/") + 1] if base_path else "/"
+        path = directory + path
+    if not path.startswith(".") and "/." not in path and (rooted or "//" not in path):
+        return path or "/"
+
+    resolved: list[str] = []
+    segments = path.split("/")
+    for index, segment in enumerate(segments):
+        if segment == "..":
+            if resolved:
+                resolved.pop()
+        elif segment != "." and (
+            segment or rooted or index == 0 or index == len(segments) - 1
+        ):
+            resolved.append(segment)
+    if segments[-1] in (".", ".."):
+        resolved.append("")
+    return "/".join(resolved) or "/"
+
+
+def _join_schemeless(base: str, url: str, parts: _SplitResult) -> str:
+    """Resolve a reference against a base without a scheme."""
+    if not base or not url:
+        return url or base
+
+    scheme = _SCHEME_RE.match(url) if ":" in url else None
+    reference = url[scheme.end() :] if scheme else url
+    path, hash_mark, fragment = reference.partition("#")
+    path, question_mark, query = path.partition("?")
+    authority = ""
+    if path.startswith("//"):
+        authority, slash, rest = path[2:].partition("/")
+        if ("[" in authority) != ("]" in authority):
+            raise ValueError("Invalid IPv6 URL")
+        if "[" in authority:
+            hostinfo = authority.rpartition("@")[2]
+            if "[" in hostinfo:
+                _check_bracketed_netloc(authority)
+            else:
+                _check_bracketed_host(hostinfo.partition(":")[0])
+        _checknetloc(authority)
+        path = slash + rest
+    if scheme:
+        return url
+
+    tail = f"{question_mark}{query}{hash_mark}{fragment}"
+    if not authority:
+        if not path:
+            if question_mark:
+                base = base.partition("#")[0].partition("?")[0]
+            elif hash_mark:
+                base = base.partition("#")[0]
+            return base + tail
+        path = _join_paths(parts.path, path)
+        authority = parts.netloc
+
+    if authority or base.startswith("//"):
+        if path and not path.startswith("/"):
+            path = "/" + path
+        path = f"//{authority}{path}"
+    elif path.startswith("//"):
+        path = "//" + path
+    return path + tail
+
+
 def _url2pathname(url: str) -> str:
     """Reimplementation of urllib.request.url2pathname but with faster _unquote"""
     if not url:

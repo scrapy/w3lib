@@ -45,6 +45,7 @@ from w3lib._url import (
 from w3lib.url import (
     _normalize_ipv6_host,
     _remove_dot_segments,
+    _urljoin,
     add_http_if_no_scheme,
     add_or_replace_parameter,
     add_or_replace_parameters,
@@ -2492,6 +2493,57 @@ class TestParseQsl:
 
 
 class TestPrivateHelpers:
+    @pytest.mark.parametrize(
+        ("base", "reference", "expected"),
+        [
+            ("", "../x", "../x"),
+            ("a/b?q#f", "", "a/b?q#f"),
+            ("a/b", "c.html", "a/c.html"),
+            ("a/b", "https://example.org/a/../b", "https://example.org/a/../b"),
+            ("a/b", "//host:bad/a/../b?q#f", "//host:bad/a/../b?q#f"),
+            ("a/b", "//[::1]:80/a", "//[::1]:80/a"),
+            ("a/b", "/a//b/../c", "/a//c"),
+            ("a//b/c", "../d//e/", "a/d/e/"),
+            ("a/b", "../../../d", "d"),
+            ("a/b", "./c/..", "a/"),
+            ("a/b", "%2e/%2E%2e/c", "a/%2e/%2E%2e/c"),
+            ("a/b", "c\\d", "a/c\\d"),
+            ("a/b", "////a", "////a"),
+            ("//host", "a", "//host/a"),
+            ("//host/a", "/../b", "//host/b"),
+            ("//host", "//other", "//other"),
+            ("a/b;p?q#f", "?x#f", "a/b;p?x#f"),
+            ("a/b;p?q#f", "#x", "a/b;p?q#x"),
+            ("a/b;p?q#f", "?", "a/b;p?"),
+            ("a/b;p?q#f", "#", "a/b;p?q#"),
+            ("a/b;p?q#f", "//", "a/b;p?q#f"),
+            ("a/b", "..;p", "a/..;p"),
+            (";params", "a", "a"),
+            ("///a", "b", "///b"),
+            ("a/b", "//host?", "//host?"),
+            ("a/b", "c;", "a/c;"),
+            ("a/b?q#f", "?#", "a/b?#"),
+            ("a/b?q#f", "?new#", "a/b?new#"),
+            ("a/b?q#f", "//#", "a/b?q#"),
+        ],
+    )
+    def test_schemeless_join(self, base: str, reference: str, expected: str) -> None:
+        assert _urljoin(base, reference) == expected
+
+    @pytest.mark.parametrize(
+        ("reference", "message"),
+        [
+            ("//[", "Invalid IPv6 URL"),
+            ("//h]", "Invalid IPv6 URL"),
+            ("http://[bad]", "IPv4 or IPv6"),
+            ("//[a]@host", "IPv4 or IPv6"),
+            ("//example.org／", "NFKC"),
+        ],
+    )
+    def test_invalid_join_authority(self, reference: str, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            _urljoin("a/b", reference)
+
     @pytest.mark.parametrize(
         ("url", "expected"),
         [

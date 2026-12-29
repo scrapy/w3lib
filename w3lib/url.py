@@ -14,7 +14,7 @@ import warnings
 from ipaddress import IPv6Address, ip_address
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast, overload
-from urllib.parse import ParseResult, urljoin
+from urllib.parse import ParseResult
 from urllib.request import pathname2url
 
 from ._infra import _ASCII_WHITESPACE
@@ -34,6 +34,7 @@ from ._url import (
     _domain,
     _idna,
     _ipv4_host,
+    _join_schemeless,
     _opaque_host,
     _parse_qs,
     _parse_qsl,
@@ -803,8 +804,9 @@ def _urljoin(base: str, url: str) -> str:
 
     .. _URL living standard: https://url.spec.whatwg.org/#concept-basic-url-parser
 
-    If *base* has no scheme, :func:`urllib.parse.urljoin` resolves *url*
-    instead. Raises :exc:`ValueError` if *url* cannot be resolved against
+    For a base without a scheme, preserve empty query and fragment delimiters
+    and treat semicolons as part of the path.
+    Raises :exc:`ValueError` if *url* cannot be resolved against
     *base*, i.e. if *base* has an opaque path (e.g. ``mailto:a``) and *url* is
     neither absolute nor a fragment.
     """
@@ -812,7 +814,7 @@ def _urljoin(base: str, url: str) -> str:
     base_parts = _urlsplit(base)
     scheme = base_parts.scheme
     if not scheme:
-        return urljoin(base, url)
+        return _join_schemeless(base, url, base_parts)
     special = scheme in _SPECIAL_SCHEMES
     if m := _SCHEME_RE.match(url):
         # Only a special scheme matching that of the base keeps the URL
