@@ -1122,6 +1122,14 @@ class TestUrl:
             add_http_if_no_scheme("HTTPS://www.example.com")
             == "HTTPS://www.example.com"
         )
+        # Schemes may contain "+", "-" and "." (RFC 3986).
+        for url in (
+            "git+ssh://example.com/repo",
+            "chrome-extension://abc/page.html",
+            "coap+tcp://example.com",
+            "a.b://example.com",
+        ):
+            assert add_http_if_no_scheme(url) == url
 
     def test_url_query_parameter(self):
         assert url_query_parameter("product.html?id=200&foo=bar", "id") == "200"
