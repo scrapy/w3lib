@@ -133,6 +133,7 @@ def headers_dict_to_raw(headers_dict: HeadersDictInput) -> bytes: ...
 def headers_dict_to_raw(headers_dict: None) -> None: ...
 
 
+@cython.locals(parts=list)
 def headers_dict_to_raw(headers_dict: HeadersDictInput | None) -> bytes | None:
     r"""
     Returns a raw HTTP headers representation of headers
@@ -159,21 +160,17 @@ def headers_dict_to_raw(headers_dict: HeadersDictInput | None) -> bytes | None:
     if not headers_dict:
         return b""
 
-    parts = bytearray()
+    parts: list[bytes] = []
 
     for key, value in headers_dict.items():
         if isinstance(value, bytes):
-            if parts:
-                parts.extend(b"\r\n")
-            parts.extend(key + b": " + value)
+            parts.append(key + b": " + value)
 
         elif isinstance(value, (list, tuple)):
             for v in value:
-                if parts:
-                    parts.extend(b"\r\n")
-                parts.extend(key + b": " + v)
+                parts.append(key + b": " + v)  # noqa: PERF401
 
-    return bytes(parts)
+    return b"\r\n".join(parts)
 
 
 def basic_auth_header(
