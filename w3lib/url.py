@@ -54,7 +54,13 @@ from ._util import to_unicode
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from . import _cython as cython
     from ._types import AnyUnicodeError
+else:
+    try:
+        import cython
+    except ModuleNotFoundError:
+        from . import _cython as cython
 
 
 # error handling function for bytes-to-Unicode decoding errors with URLs
@@ -394,6 +400,7 @@ def url_query_parameter(
     return default
 
 
+@cython.locals(seen=set, result=list, param_lookup=frozenset)
 def url_query_cleaner(
     url: str | bytes,
     parameterlist: str | Sequence[str] = (),
