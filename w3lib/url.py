@@ -294,9 +294,15 @@ _parent_dirs = re.compile(r"/?(\.\./)+")
 # URL living standard, which clients resolve like "." and "..".
 _encoded_dot_segments = {
     "%2e": ".",
+    "%2E": ".",
     ".%2e": "..",
+    ".%2E": "..",
     "%2e.": "..",
+    "%2E.": "..",
     "%2e%2e": "..",
+    "%2e%2E": "..",
+    "%2E%2e": "..",
+    "%2E%2E": "..",
 }
 
 
@@ -313,7 +319,9 @@ def safe_download_url(
     if path:
         if "%" in path:
             path = "/".join(
-                _encoded_dot_segments.get(segment.lower(), segment)
+                _encoded_dot_segments.get(segment, segment)
+                if "%" in segment
+                else segment
                 for segment in path.split("/")
             )
         normalized_path = _parent_dirs.sub("", posixpath.normpath(path))
@@ -768,7 +776,9 @@ def _remove_dot_segments(path: str) -> str:
     segments = path[1:].split("/")
     output: list[str] = []
     for segment in segments[:-1]:
-        dots = _encoded_dot_segments.get(segment.lower(), segment)
+        dots = (
+            _encoded_dot_segments.get(segment, segment) if "%" in segment else segment
+        )
         if dots == "..":
             if output:
                 output.pop()
@@ -776,7 +786,7 @@ def _remove_dot_segments(path: str) -> str:
             output.append(segment)
     # A trailing dot segment leaves the path ending in "/".
     last = segments[-1]
-    dots = _encoded_dot_segments.get(last.lower(), last)
+    dots = _encoded_dot_segments.get(last, last) if "%" in last else last
     if dots == "..":
         if output:
             output.pop()

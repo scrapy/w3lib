@@ -1985,6 +1985,18 @@ class TestCanonicalizeUrl:
             == "http://www.example.com/a/b"
         )
 
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("/a/%2e%2E/b", "/b"),
+            ("/a/%2E%2e", "/"),
+            ("/a/.%2E/b/%2E.", "/"),
+            ("/a/%2Efoo/%2e", "/a/%2Efoo/"),
+        ],
+    )
+    def test_remove_encoded_dot_segments(self, path: str, expected: str) -> None:
+        assert _remove_dot_segments(path) == expected
+
     def test_remove_dot_segments_rfc_examples(self):
         # RFC 3986, section 5.2.4 on absolute paths (canonicalize_url resolves
         # dot segments only for a path that starts with "/").
