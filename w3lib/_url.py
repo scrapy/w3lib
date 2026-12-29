@@ -211,11 +211,7 @@ if cython.compiled:  # pragma: no cover
     @cython.annotation_typing(True)
     @cython.boundscheck(False)
     @cython.wraparound(False)
-    def _encode(value: bytes | bytearray, table: bytes) -> bytes:
-        data: bytes = bytes(value)
-        if len(data) > PY_SSIZE_T_MAX // 3:
-            raise OverflowError("URL is too long to quote")
-
+    def _encode(data: bytes, table: bytes) -> bytes:
         byte: cython.uchar
         size: cython.Py_ssize_t = 0
         for byte in data:
@@ -275,11 +271,15 @@ if cython.compiled:  # pragma: no cover
         return result[:j]
 
 else:
+    _MAX_QUOTE_SIZE = sys.maxsize // 3
     _quote_table = functools.cache(_build_quote_table)
 
 
 @cython.ccall
-def _quote(data: bytes, safe: bytes = b"", quote_plus: bool = False) -> bytes:
+@cython.locals(raw=bytes, limit=cython.Py_ssize_t)
+def _quote(
+    data: bytes | bytearray, safe: bytes = b"", quote_plus: bool = False
+) -> bytes:
     """Fast URL-style quoting using a precomputed table.
 
     Args:
@@ -293,26 +293,29 @@ def _quote(data: bytes, safe: bytes = b"", quote_plus: bool = False) -> bytes:
     if not data:  # pragma: no cover
         return b""
 
+    # Cython requires exact bytes, including for bytes subclass inputs.
+    # pylint: disable-next=unidiomatic-typecheck
+    raw = data if type(data) is bytes else bytes(data)
+    limit = PY_SSIZE_T_MAX // 3 if cython.compiled else _MAX_QUOTE_SIZE
+    if len(raw) > limit:
+        raise OverflowError("URL is too long to quote")
+
     if cython.compiled:  # pragma: no cover
-        return _encode(data, _compiled_quote_table(safe, quote_plus))
+        return _encode(raw, _compiled_quote_table(safe, quote_plus))
 
     transform_table = _quote_table(safe, quote_plus)
-    return b"".join([transform_table[byte] for byte in data])
+    return b"".join([transform_table[byte] for byte in raw])
 
 
 @cython.ccall
+@cython.inline
 def _quote_into(
-    data: bytes, output: bytearray, safe: bytes = b"", quote_plus: bool = False
+    data: bytes | bytearray,
+    output: bytearray,
+    safe: bytes = b"",
+    quote_plus: bool = False,
 ) -> None:
-    if not data:  # pragma: no cover
-        return
-
-    if cython.compiled:  # pragma: no cover
-        output += _encode(data, _compiled_quote_table(safe, quote_plus))
-        return
-
-    transform_table = _quote_table(safe, quote_plus)
-    output += b"".join([transform_table[byte] for byte in data])
+    output += _quote(data, safe, quote_plus)
 
 
 @cython.ccall

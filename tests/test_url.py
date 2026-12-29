@@ -20,6 +20,7 @@ import pytest
 from hypothesis import example, given, strategies as st
 from hypothesis.provisional import urls as hyp_urls
 
+from w3lib import _url
 from w3lib._infra import (
     _ASCII_ALPHA,
     _ASCII_ALPHANUMERIC,
@@ -2589,6 +2590,7 @@ class TestPrivateHelpersProperties:
             (b"", b"", False, b""),
             (b"\x00 +/\xff", b"/", True, b"%00+%2B/%FF"),
             (b" +", b" ", True, b" %2B"),
+            (bytearray(b"a b"), b"", True, b"a+b"),
             (b"\xff", b"\xff", False, b"\xc3\xbf"),
         ],
     )
@@ -2597,6 +2599,15 @@ class TestPrivateHelpersProperties:
         _quote_into(data, output, safe, plus)
         assert output == b"prefix:" + expected
         assert _quote(data, safe, plus) == expected
+
+    @pytest.mark.skipif(_url.IS_COMPILED, reason="C constant cannot be patched")
+    def test_quote_size_limit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(_url, "_MAX_QUOTE_SIZE", 2)
+        assert _quote(b"//") == b"%2F%2F"
+        output = bytearray(b"prefix:")
+        with pytest.raises(OverflowError, match="URL is too long to quote"):
+            _quote_into(b"///", output)
+        assert output == b"prefix:"
 
     @example(bytes(range(256)))
     @given(st.binary())
