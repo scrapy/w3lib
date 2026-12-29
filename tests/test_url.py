@@ -2625,6 +2625,15 @@ class TestPrivateHelpersProperties:
         assert _unquote_plus(buffer) == unquote_to_bytes(data.replace(b"+", b" "))
         assert buffer == data
 
+    def test_bytes_subclass(self) -> None:
+        class Component(bytes):
+            __slots__ = ()
+
+        data = Component(b"a+b%20c")
+        assert _unquote(data) == b"a+b c"
+        assert _unquote_plus(data) == b"a b c"
+        assert _urlencode([(data, Component(b" "))]) == b"a%2Bb%2520c=+"
+
     def test_parse_query_bytes(self) -> None:
         assert _parse_qs(b"a=b::a=%00+%2B", separator=b"::") == {
             b"a": [b"b", b"\x00 +"]

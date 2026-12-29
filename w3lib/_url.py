@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from w3lib._cython import (
         PY_SSIZE_T_MAX,
         PyBytes_AS_STRING,
+        PyBytes_CheckExact,
         PyBytes_FromStringAndSize,
     )
 else:
@@ -33,6 +34,7 @@ else:
     if cython.compiled:  # pragma: no cover
         from cython.cimports.cpython.bytes import (
             PyBytes_AS_STRING,
+            PyBytes_CheckExact,
             PyBytes_FromStringAndSize,
         )
         from cython.cimports.cpython.pyport import PY_SSIZE_T_MAX
@@ -207,6 +209,8 @@ if cython.compiled:  # pragma: no cover
             for item in _build_quote_table(safe, quote_plus)
         )
 
+    _QUOTE_PLUS_TABLE = _compiled_quote_table(b"", True)
+
     @cython.cfunc
     @cython.annotation_typing(True)
     @cython.boundscheck(False)
@@ -301,6 +305,8 @@ def _quote(
         raise OverflowError("URL is too long to quote")
 
     if cython.compiled:  # pragma: no cover
+        if quote_plus is True and PyBytes_CheckExact(safe) and not safe:
+            return _encode(raw, _QUOTE_PLUS_TABLE)
         return _encode(raw, _compiled_quote_table(safe, quote_plus))
 
     transform_table = _quote_table(safe, quote_plus)
@@ -327,7 +333,7 @@ def _unquote(data: bytes | bytearray | str) -> bytes:
         data = data.encode()
 
     if cython.compiled:  # pragma: no cover
-        return _decode(bytes(data), False)
+        return _decode(data if PyBytes_CheckExact(data) else bytes(data), False)
 
     first_percent = data.find(b"%")
 
@@ -393,7 +399,7 @@ def _unquote_plus(
         data = data.encode()
 
     if cython.compiled:  # pragma: no cover
-        return _decode(bytes(data), True)
+        return _decode(data if PyBytes_CheckExact(data) else bytes(data), True)
 
     first_percent = data.find(b"%")
     first_plus = data.find(b"+")
@@ -525,6 +531,7 @@ def _parse_qsl(
     return result
 
 
+@cython.locals(result=list, encoded_key=bytes, encoded_value=bytes)
 def _urlencode(query: _QueryType, separator: bytes = b"&") -> bytes:
     if hasattr(query, "items"):  # pragma: no cover
         query = query.items()  # type: ignore[assignment]
@@ -533,22 +540,14 @@ def _urlencode(query: _QueryType, separator: bytes = b"&") -> bytes:
         return b""
 
     result: list[bytes] = []
-    tmp_buf = bytearray()
-
     for key, value in query:  # type: ignore[str-unpack]
-        _quote_into(
-            key if isinstance(key, bytes) else str(key).encode(),
-            output=tmp_buf,
-            quote_plus=True,
+        encoded_key = _quote(
+            key if isinstance(key, bytes) else str(key).encode(), b"", True
         )
-        tmp_buf.append(61)  # ord('=')
-        _quote_into(
-            value if isinstance(value, bytes) else str(value).encode(),
-            output=tmp_buf,
-            quote_plus=True,
+        encoded_value = _quote(
+            value if isinstance(value, bytes) else str(value).encode(), b"", True
         )
-        result.append(bytes(tmp_buf))
-        tmp_buf.clear()
+        result.append(encoded_key + b"=" + encoded_value)
 
     return separator.join(result)
 
