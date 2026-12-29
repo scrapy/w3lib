@@ -9,18 +9,20 @@ from w3lib._util import to_unicode
 
 if TYPE_CHECKING:
     from w3lib import _cython as cython
+    from w3lib._cython import PyBytes_CheckExact
 else:
     try:
         import cython
     except ModuleNotFoundError:
         from w3lib import _cython as cython
 
+    if cython.compiled:  # pragma: no cover
+        from cython.cimports.cpython.bytes import PyBytes_CheckExact
+
 HeadersDictInput: TypeAlias = Mapping[bytes, Any | Sequence[bytes]]
 HeadersDictOutput: TypeAlias = MutableMapping[bytes, list[bytes]]
 
-
-if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
-    from cython.cimports.cpython.bytes import PyBytes_CheckExact
+if cython.compiled:  # pragma: no cover
 
     @cython.cfunc
     @cython.inline
@@ -103,9 +105,7 @@ def headers_raw_to_dict(headers_raw: bytes | None) -> HeadersDictOutput | None:
     if not headers_raw:
         return {}
 
-    if (
-        cython.compiled and not TYPE_CHECKING and PyBytes_CheckExact(headers_raw)
-    ):  # pragma: no cover
+    if cython.compiled and PyBytes_CheckExact(headers_raw):  # pragma: no cover
         return _parse_headers(headers_raw)
 
     result_dict: HeadersDictOutput = {}

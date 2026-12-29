@@ -25,21 +25,26 @@ from w3lib._util import (
 from w3lib.url import _urljoin, safe_url_string
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from w3lib import _cython as cython
+    from w3lib._cython import (
+        PyUnicode_CheckExact,
+        PyUnicode_FindChar,
+        PyUnicode_READ_CHAR,
+    )
 else:
     try:
         import cython
     except ModuleNotFoundError:
         from w3lib import _cython as cython
 
-if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
-    from cython.cimports.cpython.unicode import (
-        PyUnicode_CheckExact,
-        PyUnicode_FindChar,
-        PyUnicode_READ_CHAR,
-    )
+    if cython.compiled:  # pragma: no cover
+        from cython.cimports.cpython.unicode import (
+            PyUnicode_CheckExact,
+            PyUnicode_FindChar,
+            PyUnicode_READ_CHAR,
+        )
 
 
 # Character references are ASCII digits only; \d would also match the Unicode
@@ -248,7 +253,7 @@ def _build_meta_scan_pattern(ignore_tags: tuple[str, ...]) -> re.Pattern[str]:
 HTML5_WHITESPACE = " \t\n\r\x0c"
 
 
-if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
+if cython.compiled:  # pragma: no cover
     # For short inputs the built-in substitutions avoid setting up a scan.
     _SHORT_TEXT = 256
 
@@ -263,13 +268,18 @@ if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
 
     @cython.cfunc
     @cython.annotation_typing(True)
-    def _sub_markup(text: str, prefix: str, pattern: Any, replace: Any) -> str:
+    def _sub_markup(
+        text: str,
+        prefix: str,
+        pattern: re.Pattern[str],
+        replace: Callable[[re.Match[str]], str] | None,
+    ) -> str:
         """Skip plain text and match only at the next literal prefix."""
         size: cython.Py_ssize_t = len(text)
         pos: cython.Py_ssize_t = 0
         last: cython.Py_ssize_t = 0
         start: cython.Py_ssize_t
-        parts: list = []
+        parts: list[str] = []
         first: cython.int = PyUnicode_READ_CHAR(prefix, 0)
         candidates: cython.Py_ssize_t = 0
         while (start := PyUnicode_FindChar(text, first, pos, size, 1)) >= 0:
@@ -365,10 +375,7 @@ def replace_entities(
 
     utext = to_unicode(text, encoding)
     if (
-        cython.compiled
-        and not TYPE_CHECKING
-        and PyUnicode_CheckExact(utext)
-        and len(utext) > _SHORT_TEXT
+        cython.compiled and PyUnicode_CheckExact(utext) and len(utext) > _SHORT_TEXT
     ):  # pragma: no cover
         return _sub_markup(utext, "&", _ent_re, convert_entity)
     return _ent_re.sub(convert_entity, utext)
@@ -378,7 +385,7 @@ def has_entities(text: str | bytes, encoding: str | None = None) -> bool:
     return bool(_ent_re.search(to_unicode(text, encoding)))
 
 
-if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
+if cython.compiled:  # pragma: no cover
 
     @cython.cfunc
     @cython.inline
@@ -411,7 +418,7 @@ if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
 
     @cython.cfunc
     @cython.annotation_typing(True)
-    def _replace_tags(text: str, token: str, pattern: Any) -> str:
+    def _replace_tags(text: str, token: str, pattern: re.Pattern[str]) -> str:
         """Both tag patterns agree on simple tags starting with an ASCII letter."""
         size: cython.Py_ssize_t = len(text)
         pos: cython.Py_ssize_t = 0
@@ -419,7 +426,7 @@ if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
         start: cython.Py_ssize_t
         end: cython.Py_ssize_t
         char: cython.int
-        parts: list = []
+        parts: list[str] = []
         fallbacks: cython.Py_ssize_t = 0
         while (start := PyUnicode_FindChar(text, ord("<"), pos, size, 1)) >= 0:
             pos = start + 1
@@ -477,10 +484,7 @@ def replace_tags(
 
     utext = to_unicode(text, encoding)
     if (
-        cython.compiled
-        and not TYPE_CHECKING
-        and PyUnicode_CheckExact(token)
-        and PyUnicode_CheckExact(utext)
+        cython.compiled and PyUnicode_CheckExact(token) and PyUnicode_CheckExact(utext)
     ):  # pragma: no cover
         return _replace_tags(utext, token, _tag_re)
 
@@ -504,10 +508,7 @@ def remove_comments(text: str | bytes, encoding: str | None = None) -> str:
 
     utext = to_unicode(text, encoding)
     if (
-        cython.compiled
-        and not TYPE_CHECKING
-        and PyUnicode_CheckExact(utext)
-        and len(utext) > _SHORT_TEXT
+        cython.compiled and PyUnicode_CheckExact(utext) and len(utext) > _SHORT_TEXT
     ):  # pragma: no cover
         return _sub_markup(utext, "<!--", _REMOVECOMMENTS_RE, None)
     return _REMOVECOMMENTS_RE.sub("", utext)
@@ -570,9 +571,7 @@ def remove_tags(
 
     utext = to_unicode(text, encoding)
     if not tags and not kept:
-        if (
-            cython.compiled and not TYPE_CHECKING and PyUnicode_CheckExact(utext)
-        ):  # pragma: no cover
+        if cython.compiled and PyUnicode_CheckExact(utext):  # pragma: no cover
             return _replace_tags(utext, "", _tags_re)
         return _tags_re.sub("", utext)
 
@@ -619,11 +618,13 @@ def _build_remove_tags_patterns(
     return element, start_tag, self_closing_tag, end_tags
 
 
-if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
+if cython.compiled:  # pragma: no cover
 
     @cython.cfunc
     @cython.annotation_typing(True)
-    def _closing_tag(text: str, pos: cython.Py_ssize_t, pattern: Any) -> Any:
+    def _closing_tag(
+        text: str, pos: cython.Py_ssize_t, pattern: re.Pattern[str]
+    ) -> re.Match[str] | None:
         end: cython.Py_ssize_t = _simple_tag_end(text, pos, len(text))
         return pattern.search(text, end) if end > 0 else None
 
@@ -652,7 +653,7 @@ def _remove_elements(utext: str, tags_tuple: tuple[str, ...]) -> str:
     output: list[str] = []
     last = pos = 0
     next_end_tag: dict[str, re.Match[str] | None] = {}
-    if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
+    if cython.compiled:  # pragma: no cover
         simple = PyUnicode_CheckExact(utext) and all(t.isascii() for t in tags_tuple)
     while (start := start_tag.search(utext, pos)) is not None:
         pos = start.start()
@@ -661,7 +662,6 @@ def _remove_elements(utext: str, tags_tuple: tuple[str, ...]) -> str:
             match = self_closing_tag.match(utext, pos)
         elif (
             cython.compiled
-            and not TYPE_CHECKING
             and simple
             and tag not in next_end_tag
             and (end_tag := _closing_tag(utext, start.end(), end_tags[tag]))
@@ -709,7 +709,7 @@ def remove_tags_with_content(
 _DEFAULT_ESCAPE_CHARS = ("\n", "\t", "\r")
 
 
-if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
+if cython.compiled:  # pragma: no cover
 
     @cython.cfunc
     @cython.inline
@@ -722,7 +722,7 @@ if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
 
     @cython.cfunc
     @cython.annotation_typing(True)
-    def _strip_escapes(text: str) -> object:
+    def _strip_escapes(text: str) -> str | None:
         """Track the next occurrence of each escape and copy each run once."""
         size: cython.Py_ssize_t = len(text)
         lf: cython.Py_ssize_t = _find_or_end(text, 10, 0, size)
@@ -730,7 +730,7 @@ if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
         cr: cython.Py_ssize_t = _find_or_end(text, 13, 0, size)
         pos: cython.Py_ssize_t = 0
         start: cython.Py_ssize_t
-        parts: list = []
+        parts: list[str] = []
         escapes: cython.Py_ssize_t = 0
         while (start := min(lf, tab, cr)) < size:
             escapes += 1
@@ -768,7 +768,7 @@ def replace_escape_chars(
     """
 
     utext = to_unicode(text, encoding)
-    if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
+    if cython.compiled:  # pragma: no cover
         strip_defaults = (
             which_ones is _DEFAULT_ESCAPE_CHARS
             and PyUnicode_CheckExact(replace_by)

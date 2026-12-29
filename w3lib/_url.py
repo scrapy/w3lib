@@ -19,11 +19,23 @@ if TYPE_CHECKING:
     from urllib.parse import _QueryType
 
     from w3lib import _cython as cython
+    from w3lib._cython import (
+        PY_SSIZE_T_MAX,
+        PyBytes_AS_STRING,
+        PyBytes_FromStringAndSize,
+    )
 else:
     try:
         import cython
     except ModuleNotFoundError:
         from w3lib import _cython as cython
+
+    if cython.compiled:  # pragma: no cover
+        from cython.cimports.cpython.bytes import (
+            PyBytes_AS_STRING,
+            PyBytes_FromStringAndSize,
+        )
+        from cython.cimports.cpython.pyport import PY_SSIZE_T_MAX
 
 IS_COMPILED = cython.compiled
 _IS_WINDOWS = os.name == "nt"
@@ -184,14 +196,7 @@ def _build_quote_table(
     return tuple(output)
 
 
-if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
-    from cython.cimports.cpython.bytes import (
-        PyBytes_AS_STRING,
-        PyBytes_FromStringAndSize,
-    )
-    from cython.cimports.cpython.pyport import PY_SSIZE_T_MAX
-    from cython.cimports.libc.string import memchr
-
+if cython.compiled:  # pragma: no cover
     _HEX_DECODE = _hex_decode_table()
 
     @functools.cache
@@ -206,7 +211,7 @@ if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
     @cython.annotation_typing(True)
     @cython.boundscheck(False)
     @cython.wraparound(False)
-    def _encode(value: object, table: bytes) -> bytes:
+    def _encode(value: bytes | bytearray, table: bytes) -> bytes:
         data: bytes = bytes(value)
         if len(data) > PY_SSIZE_T_MAX // 3:
             raise OverflowError("URL is too long to quote")
@@ -217,10 +222,7 @@ if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
             size += table[4 * byte]
 
         # A space becoming "+" is the only substitution that preserves length.
-        if (
-            size == len(data)
-            and memchr(PyBytes_AS_STRING(data), ord(" "), size) == cython.NULL
-        ):
+        if size == len(data) and ord(" ") not in data:
             return data
 
         result = PyBytes_FromStringAndSize(cython.NULL, size)
@@ -246,10 +248,7 @@ if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
     @cython.wraparound(False)
     def _decode(data: bytes, plus: cython.bint) -> bytes:
         size: cython.Py_ssize_t = len(data)
-        src: cython.p_char = PyBytes_AS_STRING(data)
-        if memchr(src, ord("%"), size) == cython.NULL and (
-            not plus or memchr(src, ord("+"), size) == cython.NULL
-        ):
+        if ord("%") not in data and (not plus or ord("+") not in data):
             return data
 
         table: bytes = _HEX_DECODE
@@ -294,7 +293,7 @@ def _quote(data: bytes, safe: bytes = b"", quote_plus: bool = False) -> bytes:
     if not data:  # pragma: no cover
         return b""
 
-    if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
+    if cython.compiled:  # pragma: no cover
         return _encode(data, _compiled_quote_table(safe, quote_plus))
 
     transform_table = _quote_table(safe, quote_plus)
@@ -308,7 +307,7 @@ def _quote_into(
     if not data:  # pragma: no cover
         return
 
-    if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
+    if cython.compiled:  # pragma: no cover
         output += _encode(data, _compiled_quote_table(safe, quote_plus))
         return
 
@@ -324,7 +323,7 @@ def _unquote(data: bytes | bytearray | str) -> bytes:
     if isinstance(data, str):
         data = data.encode()
 
-    if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
+    if cython.compiled:  # pragma: no cover
         return _decode(bytes(data), False)
 
     first_percent = data.find(b"%")
@@ -390,7 +389,7 @@ def _unquote_plus(
     if isinstance(data, str):  # pragma: no cover
         data = data.encode()
 
-    if cython.compiled and not TYPE_CHECKING:  # pragma: no cover
+    if cython.compiled:  # pragma: no cover
         return _decode(bytes(data), True)
 
     first_percent = data.find(b"%")
