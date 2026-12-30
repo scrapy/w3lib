@@ -600,7 +600,8 @@ def any_to_uri(uri_or_path: str) -> str:
 
 def add_http_if_no_scheme(url: str) -> str:
     """Add ``http`` as the default scheme if it is missing from *url*."""
-    if not re.match(r"^\w+://", url, flags=re.IGNORECASE):
+    match = _SCHEME_RE.match(url)
+    if not match or not url.startswith("//", match.end()):
         scheme = "http:" if _urlparse(url).netloc else "http://"
         url = scheme + url
     return url

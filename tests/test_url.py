@@ -1123,6 +1123,14 @@ class TestUrl:
             == "HTTPS://www.example.com"
         )
 
+    @pytest.mark.parametrize("scheme", ["git+ssh", "chrome-extension", "a.b"])
+    def test_add_http_if_no_scheme_with_punctuation(self, scheme: str) -> None:
+        url = f"{scheme}://example.com/repo"
+        assert add_http_if_no_scheme(url) == url
+
+    def test_add_http_if_no_scheme_with_port(self) -> None:
+        assert add_http_if_no_scheme("example.com:8080") == "http://example.com:8080"
+
     def test_url_query_parameter(self):
         assert url_query_parameter("product.html?id=200&foo=bar", "id") == "200"
         assert (
