@@ -120,6 +120,29 @@ class TestRemoveEntities:
         assert replace_entities("&apos;&excl;&grave;&lpar;&rpar;&sol;") == "'!`()/"
         assert replace_entities("&NotEqualTilde;") == "\u2242\u0338"
 
+    @pytest.mark.parametrize(
+        ("entity", "result"),
+        [
+            ("&notit;", "\u00acit;"),
+            ("&notinx;", "\u00acinx;"),
+            ("&copycat", "\u00a9cat"),
+            ("&ampersand", "&ersand"),
+            ("&ltx", "<x"),
+            ("&frac12x", "\u00bdx"),
+            ("&notin;", "\u2209"),
+        ],
+        ids=["notit", "notinx", "copycat", "ampersand", "ltx", "frac12x", "notin"],
+    )
+    def test_legacy_name_prefix(self, entity, result):
+        # the longest name in the table is consumed, so a legacy entry
+        # resolves even when more name characters follow it
+        assert replace_entities(entity) == result
+        assert replace_entities(entity, remove_illegal=False) == result
+
+    def test_legacy_name_prefix_keep(self):
+        assert replace_entities("&notit;", keep=["not"]) == "&notit;"
+        assert replace_entities("&ampx", keep=["amp"]) == "&ampx"
+
     def test_missing_semicolon(self):
         for entity, result in (
             ("&lt&lt!", "<<!"),

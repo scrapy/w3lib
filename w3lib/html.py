@@ -288,6 +288,21 @@ def replace_entities(
             replacement = html5.get(entity_name + groups["semicolon"])
             if replacement is not None:
                 return replacement
+            # The tokenizer consumes the longest name in the table, so a
+            # legacy entry still resolves when more name characters follow
+            # it: "&notit;" is "&not" and the text "it;". Legacy names are
+            # at most six characters, which bounds the prefixes to try.
+            for length in range(min(len(entity_name) - 1, 6), 0, -1):
+                prefix = entity_name[:length]
+                replacement = html5.get(prefix)
+                if replacement is not None:
+                    if prefix.lower() in keep:
+                        return m.group(0)
+                    return (
+                        replacement
+                        + entity_name[length:]
+                        + groups["semicolon"]
+                    )
         if number is not None:
             # A null or surrogate reference is a parse error that the tokenizer
             # resolves to U+FFFD; chr() would instead emit a NUL or a lone
