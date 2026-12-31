@@ -59,13 +59,16 @@ include = [
 [tool.cibuildwheel]
 build = "cp3{11,12,13,14,15}-*"
 archs = ["native"]
-environment = { W3LIB_BUILD_CYTHON = "1" }
+environment = { W3LIB_BUILD_CYTHON = "1", LDFLAGS = "-Wl,-S" }
 test-requires = ["pytest", "hypothesis>=6.148.0"]
 test-sources = ["tests"]
 test-command = [
     "python -I tests/run_wheel.py compiled",
     "python -I tests/run_wheel.py python",
 ]
+
+[tool.cibuildwheel.windows]
+environment = { W3LIB_BUILD_CYTHON = "1", _LINK_ = "/DEBUG:NONE" }
 
 [tool.bumpversion]
 current_version = "2.6.0"
