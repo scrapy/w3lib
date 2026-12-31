@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 from inspect import isclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -1111,17 +1112,28 @@ class TestUrl:
         assert not is_url("HTTPS")
         assert not is_url("FILE")
 
-    def test_add_http_if_no_scheme(self):
-        assert add_http_if_no_scheme("www.example.com") == "http://www.example.com"
-        assert add_http_if_no_scheme("//www.example.com") == "http://www.example.com"
-        assert (
-            add_http_if_no_scheme("https://www.example.com")
-            == "https://www.example.com"
-        )
-        assert (
-            add_http_if_no_scheme("HTTPS://www.example.com")
-            == "HTTPS://www.example.com"
-        )
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("www.example.com", "http://www.example.com"),
+            ("//www.example.com", "http://www.example.com"),
+            ("https://www.example.com", "https://www.example.com"),
+            ("HTTPS://www.example.com", "HTTPS://www.example.com"),
+            ("git+ssh://example.com/repo", "git+ssh://example.com/repo"),
+            ("chrome-extension://abc/page.html", "chrome-extension://abc/page.html"),
+            ("iris.beep://example.com", "iris.beep://example.com"),
+            ("a-b.example:8080/c+d", "http://a-b.example:8080/c+d"),
+            ("example.com/?url=git+ssh://a", "http://example.com/?url=git+ssh://a"),
+        ],
+    )
+    def test_add_http_if_no_scheme(self, url, expected):
+        assert add_http_if_no_scheme(url) == expected
+
+    def test_add_http_if_no_scheme_no_catastrophic_backtracking(self):
+        evil = "a-" * 50000
+        start = time.process_time()
+        assert add_http_if_no_scheme(evil) == f"http://{evil}"
+        assert time.process_time() - start < 2
 
     def test_url_query_parameter(self):
         assert url_query_parameter("product.html?id=200&foo=bar", "id") == "200"
