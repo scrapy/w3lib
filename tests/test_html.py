@@ -1692,21 +1692,24 @@ http://www.example.org/index.php" />
             "<style><meta http-equiv='refresh' content='0;url=/a'></style>"
             "<meta http-equiv='refresh' content='3;url=/b'>"
         )
-        with pytest.warns(DeprecationWarning, match="ignore_tags"):
+        with pytest.warns(DeprecationWarning, match="ignore_tags") as record:
             assert get_meta_refresh(
                 body, "http://example.org", ignore_tags=["style"]
             ) == (
                 3.0,
                 "http://example.org/b",
             )
+        assert record[0].filename == __file__
 
     def test_relative_baseurl_deprecated(self) -> None:
-        with pytest.warns(DeprecationWarning, match="baseurl"):
+        with pytest.warns(DeprecationWarning, match="baseurl") as record:
             assert get_base_url("<base href='/a'>") == "/a"
-        with pytest.warns(DeprecationWarning, match="baseurl"):
+        assert record[0].filename == __file__
+        with pytest.warns(DeprecationWarning, match="baseurl") as record:
             assert get_meta_refresh(
                 "<meta http-equiv='refresh' content='3;url=b'>", "/a/"
             ) == (3.0, "/a/b")
+        assert record[0].filename == __file__
 
 
 @pytest.mark.filterwarnings("ignore:Passing a relative:DeprecationWarning")
@@ -2031,7 +2034,8 @@ class TestTagInsideOtherTag:
 
 @pytest.mark.parametrize("func", [base, meta])
 def test_max_scan_deprecated(func: Callable[..., object]) -> None:
-    with pytest.warns(DeprecationWarning, match="max_scan"):
+    with pytest.warns(DeprecationWarning, match="max_scan") as record:
         assert func("a" * 10 + BASE_TAG + META_TAG, max_scan=5) == func(
             BASE_TAG + META_TAG
         )
+    assert record[0].filename == __file__

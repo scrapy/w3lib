@@ -398,8 +398,11 @@ class TestCodecsEncoding:
             assert "<script>" not in body
 
     def test_default_encoding_translation(self) -> None:
-        with pytest.warns(DeprecationWarning, match="DEFAULT_ENCODING_TRANSLATION"):
+        with pytest.warns(
+            DeprecationWarning, match="DEFAULT_ENCODING_TRANSLATION"
+        ) as record:
             assert w3lib.encoding.DEFAULT_ENCODING_TRANSLATION["latin_1"] == "cp1252"
+        assert record[0].filename == __file__
 
 
 class TestUnicodeDecoding:
@@ -629,6 +632,11 @@ class TestHtmlConversion:
             self._assert_encoding_detected(
                 None, "ascii", b"no encoding info", auto_detect_fun=asciif
             )
+
+    def test_default_encoding_warning_location(self) -> None:
+        with pytest.warns(DeprecationWarning, match="default_encoding") as record:
+            html_to_unicode(None, b"x", default_encoding="utf8")
+        assert record[0].filename == __file__
 
     def test_default_encoding(self):
         # if no other method available, the default encoding of utf-8 is used

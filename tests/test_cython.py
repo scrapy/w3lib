@@ -39,7 +39,9 @@ def test_backend(name: str) -> None:
     spec = PathFinder.find_spec(f"w3lib.{name}", w3lib.__path__)
     assert spec is not None
     assert spec.origin is not None
-    assert spec.origin.endswith(tuple(EXTENSION_SUFFIXES)) == _url.IS_COMPILED
+    assert spec.origin.endswith(tuple(EXTENSION_SUFFIXES)) == (
+        _url.IS_COMPILED and name != "util"
+    )
 
 
 def test_force_python(monkeypatch: pytest.MonkeyPatch) -> None:

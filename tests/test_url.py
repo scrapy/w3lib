@@ -1007,8 +1007,9 @@ class TestUrl:
         )
 
     def test_safe_download_url_deprecated(self):
-        with pytest.warns(FutureWarning, match="safe_download_url"):
+        with pytest.warns(FutureWarning, match="safe_download_url") as record:
             safe_download_url("http://www.example.org")
+        assert record[0].filename == __file__
 
     @pytest.mark.filterwarnings("ignore::FutureWarning")
     def test_safe_download_url(self):

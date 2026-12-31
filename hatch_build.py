@@ -31,7 +31,6 @@ class CythonBuildHook(BuildHookInterface):
                 "w3lib/html.py",
                 "w3lib/http.py",
                 "w3lib/url.py",
-                "w3lib/util.py",
             ],
             build_dir="build",
             # Python annotations also accept subclasses of built-in types.

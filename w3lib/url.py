@@ -312,7 +312,7 @@ def safe_download_url(
     warnings.warn(
         "w3lib.url.safe_download_url() is deprecated.",
         FutureWarning,
-        stacklevel=2,
+        stacklevel=1 if cython.compiled else 2,
     )
     safe_url = safe_url_string(url, encoding, path_encoding)
     scheme, netloc, path, query, _ = _urlsplit(safe_url)

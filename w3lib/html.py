@@ -848,7 +848,7 @@ def _warn_relative_baseurl(function: str) -> None:
         "future version, baseurl will be required, and a relative one will "
         "raise ValueError.",
         DeprecationWarning,
-        stacklevel=3,
+        stacklevel=1 if cython.compiled else 3,
     )
 
 
@@ -869,7 +869,7 @@ def get_base_url(
             "The max_scan parameter of w3lib.html.get_base_url() is deprecated "
             "and ignored.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=1 if cython.compiled else 2,
         )
     url = to_unicode(baseurl, errors="percentencode")
     if _SCHEME_RE.match(url):
@@ -985,7 +985,7 @@ def get_meta_refresh(
             "The max_scan parameter of w3lib.html.get_meta_refresh() is "
             "deprecated and ignored.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=1 if cython.compiled else 2,
         )
     ignored = tuple(sorted({tag.lower() for tag in ignore_tags}))
     browser_tags = _BROWSER_IGNORED_TAGS.issuperset(ignored)
@@ -995,7 +995,7 @@ def get_meta_refresh(
             "'template' to w3lib.html.get_meta_refresh() is deprecated, and "
             "will raise ValueError in a future version.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=1 if cython.compiled else 2,
         )
     absolute = _SCHEME_RE.match(baseurl)
     if not absolute:

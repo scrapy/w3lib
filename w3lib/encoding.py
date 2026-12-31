@@ -142,7 +142,7 @@ def __getattr__(name: str) -> Any:
         warnings.warn(
             "w3lib.encoding.DEFAULT_ENCODING_TRANSLATION is deprecated.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=1 if cython.compiled else 2,
         )
         return _DEPRECATED_ENCODING_TRANSLATION
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
@@ -292,7 +292,7 @@ def html_to_unicode(
         "The default_encoding and auto_detect_fun parameters of "
         "w3lib.encoding.html_to_unicode() are deprecated.",
         DeprecationWarning,
-        stacklevel=2,
+        stacklevel=1 if cython.compiled else 2,
     )
     if enc is None:
         enc = html_body_declared_encoding(html_body_str)
