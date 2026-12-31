@@ -275,12 +275,11 @@ if cython.compiled:  # pragma: no cover
         return result[:j]
 
 else:
-    _MAX_QUOTE_SIZE = sys.maxsize // 3
     _quote_table = functools.cache(_build_quote_table)
 
 
 @cython.ccall
-@cython.locals(raw=bytes, limit=cython.Py_ssize_t)
+@cython.locals(raw=bytes)
 def _quote(
     data: bytes | bytearray, safe: bytes = b"", quote_plus: bool = False
 ) -> bytes:
@@ -300,11 +299,9 @@ def _quote(
     # Cython requires exact bytes, including for bytes subclass inputs.
     # pylint: disable-next=unidiomatic-typecheck
     raw = data if type(data) is bytes else bytes(data)
-    limit = PY_SSIZE_T_MAX // 3 if cython.compiled else _MAX_QUOTE_SIZE
-    if len(raw) > limit:
-        raise OverflowError("URL is too long to quote")
-
     if cython.compiled:  # pragma: no cover
+        if len(raw) > PY_SSIZE_T_MAX // 3:
+            raise OverflowError("URL is too long to quote")
         if quote_plus is True and PyBytes_CheckExact(safe) and not safe:
             return _encode(raw, _QUOTE_PLUS_TABLE)
         return _encode(raw, _compiled_quote_table(safe, quote_plus))
