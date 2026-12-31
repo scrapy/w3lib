@@ -2651,3 +2651,10 @@ class TestPrivateHelpersProperties:
         result = _urlunsplit(*split)
         expected = urlunsplit(split)
         assert result == expected
+
+
+@pytest.mark.parametrize("segment", ["..;", ".;", "%2e%2e;"])
+def test_canonicalize_url_empty_params_do_not_create_dot_segment(segment):
+    result = canonicalize_url(f"http://example.com/a/{segment}")
+    assert result == f"http://example.com/a/{segment.replace('%2e', '.')}"
+    assert canonicalize_url(result) == result

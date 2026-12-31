@@ -947,6 +947,9 @@ def canonicalize_url(
     # 2. decode percent-encoded sequences in path as UTF-8 (or keep raw bytes)
     #    and percent-encode path again (this normalizes to upper-case %XX)
     path = _quote(_unquotepath(path), _PATH_SAFE_CHARS).decode() if path else "/"
+    # an empty params component is dropped, which must not leave a dot segment
+    if not params and path.rsplit("/", 1)[-1] in {".", ".."}:
+        path += ";"
 
     fragment = "" if not keep_fragments else fragment
 
