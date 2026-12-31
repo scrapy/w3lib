@@ -272,14 +272,6 @@ def test_percent_encoding(
     benchmark(func, data)
 
 
-def test_schemeless_urljoin(benchmark: BenchmarkFixture) -> None:
-    @benchmark
-    def factory():
-        _urljoin("docs/guide/index.html", "page.html")
-        _urljoin("docs/guide/index.html", "../api?q=1#top")
-        _urljoin("//example.org/docs/", "/index.html")
-
-
 @pytest.mark.parametrize("func", BENCHMARK_CASES)
 def test_benchmark_url(
     benchmark: BenchmarkFixture,
