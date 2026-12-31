@@ -80,6 +80,7 @@ class TestRequestEncoding:
             == "utf-8"
         )
         assert http_content_type_encoding('text/html;charset="UTF-8"') == "utf-8"
+        assert http_content_type_encoding(r'text/html; charset="utf\-8"') == "utf-8"
         assert (
             http_content_type_encoding('text/html; Charset="ISO-8859-4"') == "iso8859-4"
         )
@@ -436,6 +437,13 @@ def norm_encoding(enc: str) -> str:
 
 
 class TestHtmlConversion:
+    def test_escaped_quoted_charset(self):
+        header = r'text/html; charset="utf\-8"'
+        body = b'<meta charset=windows-1252><p>caf\xc3\xa9</p>'
+        encoding, decoded = html_to_unicode(header, body)
+        assert encoding == "utf-8"
+        assert "café" in decoded
+
     def test_unicode_body(self):
         unicode_string = "\u043a\u0438\u0440\u0438\u043b\u043b\u0438\u0447\u0435\u0441\u043a\u0438\u0439 \u0442\u0435\u043a\u0441\u0442"
         original_string = unicode_string.encode("cp1251")
