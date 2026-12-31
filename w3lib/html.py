@@ -25,7 +25,7 @@ from w3lib._util import (
 from w3lib.url import _urljoin, safe_url_string
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Iterable
 
     from w3lib import _cython as cython
     from w3lib._cython import (
@@ -254,8 +254,6 @@ HTML5_WHITESPACE = " \t\n\r\x0c"
 
 
 if cython.compiled:  # pragma: no cover
-    # For short inputs the built-in substitutions avoid setting up a scan.
-    _SHORT_TEXT = 256
 
     @cython.cfunc
     @cython.inline
@@ -265,44 +263,6 @@ if cython.compiled:  # pragma: no cover
         # Sample 64 candidates so a short cluster at the start has less weight.
         # Below 32 characters per candidate, processing small slices adds up.
         return count >= 64 and count > pos // 32
-
-    @cython.cfunc
-    @cython.annotation_typing(True)
-    def _sub_markup(
-        text: str,
-        prefix: str,
-        pattern: re.Pattern[str],
-        replace: Callable[[re.Match[str]], str] | None,
-    ) -> str:
-        """Skip plain text and match only at the next literal prefix."""
-        size: cython.Py_ssize_t = len(text)
-        pos: cython.Py_ssize_t = 0
-        last: cython.Py_ssize_t = 0
-        start: cython.Py_ssize_t
-        parts: list[str] = []
-        first: cython.int = PyUnicode_READ_CHAR(prefix, 0)
-        candidates: cython.Py_ssize_t = 0
-        while (start := PyUnicode_FindChar(text, first, pos, size, 1)) >= 0:
-            candidates += 1
-            if _dense(candidates, start):
-                parts.append(pattern.sub(replace or "", text[last:]))
-                return "".join(parts)
-            if len(prefix) > 1 and not text.startswith(prefix, start):
-                pos = start + 1
-                continue
-            match = pattern.match(text, start)
-            if match is None:
-                pos = start + 1
-                continue
-            if last < start:
-                parts.append(text[last:start])
-            if replace is not None:
-                parts.append(replace(match))
-            last = pos = match.end()
-        if not last:
-            return text
-        parts.append(text[last:])
-        return "".join(parts)
 
 
 def replace_entities(
@@ -374,10 +334,6 @@ def replace_entities(
         return "" if remove_illegal and m["semicolon"] else m[0]
 
     utext = to_unicode(text, encoding)
-    if (
-        cython.compiled and PyUnicode_CheckExact(utext) and len(utext) > _SHORT_TEXT
-    ):  # pragma: no cover
-        return _sub_markup(utext, "&", _ent_re, convert_entity)
     return _ent_re.sub(convert_entity, utext)
 
 
@@ -496,6 +452,40 @@ def replace_tags(
 _REMOVECOMMENTS_RE = re.compile(_COMMENT)
 
 
+if cython.compiled:  # pragma: no cover
+    # For short inputs the built-in substitution avoids setting up a scan.
+    _SHORT_TEXT = 256
+
+    @cython.cfunc
+    @cython.annotation_typing(True)
+    def _remove_comments(text: str) -> str:
+        size: cython.Py_ssize_t = len(text)
+        pos: cython.Py_ssize_t = 0
+        last: cython.Py_ssize_t = 0
+        start: cython.Py_ssize_t
+        parts: list[str] = []
+        candidates: cython.Py_ssize_t = 0
+        while (start := PyUnicode_FindChar(text, ord("<"), pos, size, 1)) >= 0:
+            candidates += 1
+            if _dense(candidates, start):
+                parts.append(_REMOVECOMMENTS_RE.sub("", text[last:]))
+                return "".join(parts)
+            if not text.startswith("<!--", start):
+                pos = start + 1
+                continue
+            match = _REMOVECOMMENTS_RE.match(text, start)
+            if match is None:
+                pos = start + 1
+                continue
+            if last < start:
+                parts.append(text[last:start])
+            last = pos = match.end()
+        if not last:
+            return text
+        parts.append(text[last:])
+        return "".join(parts)
+
+
 def remove_comments(text: str | bytes, encoding: str | None = None) -> str:
     """Remove HTML Comments.
 
@@ -510,7 +500,7 @@ def remove_comments(text: str | bytes, encoding: str | None = None) -> str:
     if (
         cython.compiled and PyUnicode_CheckExact(utext) and len(utext) > _SHORT_TEXT
     ):  # pragma: no cover
-        return _sub_markup(utext, "<!--", _REMOVECOMMENTS_RE, None)
+        return _remove_comments(utext)
     return _REMOVECOMMENTS_RE.sub("", utext)
 
 
@@ -706,54 +696,9 @@ def remove_tags_with_content(
     return _remove_elements(utext, tuple(sorted(set(which_ones))))
 
 
-_DEFAULT_ESCAPE_CHARS = ("\n", "\t", "\r")
-
-
-if cython.compiled:  # pragma: no cover
-
-    @cython.cfunc
-    @cython.inline
-    @cython.annotation_typing(True)
-    def _find_or_end(
-        text: str, char: cython.int, pos: cython.Py_ssize_t, size: cython.Py_ssize_t
-    ) -> cython.Py_ssize_t:
-        index: cython.Py_ssize_t = PyUnicode_FindChar(text, char, pos, size, 1)
-        return index if index >= 0 else size
-
-    @cython.cfunc
-    @cython.annotation_typing(True)
-    def _strip_escapes(text: str) -> str | None:
-        """Track the next occurrence of each escape and copy each run once."""
-        size: cython.Py_ssize_t = len(text)
-        lf: cython.Py_ssize_t = _find_or_end(text, 10, 0, size)
-        tab: cython.Py_ssize_t = _find_or_end(text, 9, 0, size)
-        cr: cython.Py_ssize_t = _find_or_end(text, 13, 0, size)
-        pos: cython.Py_ssize_t = 0
-        start: cython.Py_ssize_t
-        parts: list[str] = []
-        escapes: cython.Py_ssize_t = 0
-        while (start := min(lf, tab, cr)) < size:
-            escapes += 1
-            if _dense(escapes, start):
-                return None
-            if pos < start:
-                parts.append(text[pos:start])
-            pos = start + 1
-            if start == lf:
-                lf = _find_or_end(text, 10, pos, size)
-            elif start == tab:
-                tab = _find_or_end(text, 9, pos, size)
-            else:
-                cr = _find_or_end(text, 13, pos, size)
-        if not pos:
-            return text
-        parts.append(text[pos:])
-        return "".join(parts)
-
-
 def replace_escape_chars(
     text: str | bytes,
-    which_ones: Iterable[str] = _DEFAULT_ESCAPE_CHARS,
+    which_ones: Iterable[str] = ("\n", "\t", "\r"),
     replace_by: str | bytes = "",
     encoding: str | None = None,
 ) -> str:
@@ -768,16 +713,6 @@ def replace_escape_chars(
     """
 
     utext = to_unicode(text, encoding)
-    if cython.compiled:  # pragma: no cover
-        strip_defaults = (
-            which_ones is _DEFAULT_ESCAPE_CHARS
-            and PyUnicode_CheckExact(replace_by)
-            and not replace_by
-        )
-        if strip_defaults and PyUnicode_CheckExact(utext) and len(utext) > _SHORT_TEXT:
-            stripped = _strip_escapes(utext)
-            if stripped is not None:
-                return stripped
     for ec in which_ones:
         utext = utext.replace(ec, to_unicode(replace_by, encoding))
     return utext
