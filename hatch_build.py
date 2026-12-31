@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,9 @@ class CythonBuildHook(BuildHookInterface):
         return []
 
     def initialize(self, version: str, build_data: dict[str, Any]) -> None:
+        target_dir = Path("w3lib/_compiled")
+        if version == "editable" and target_dir.is_dir():
+            shutil.rmtree(target_dir)
         if not self.dependencies():
             return
 
@@ -45,7 +49,7 @@ class CythonBuildHook(BuildHookInterface):
         build_data["infer_tag"] = True
         for extension in extensions:
             path = Path(command.get_ext_fullpath(extension.name))
-            target = Path("w3lib/_compiled", path.name)
+            target = target_dir / path.name
             if version == "editable":
                 target.parent.mkdir(exist_ok=True)
                 target.write_bytes(path.read_bytes())
