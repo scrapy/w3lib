@@ -269,7 +269,7 @@ def _unquote_plus(
     if not data:
         return b""
 
-    if isinstance(data, str):  # pragma: no cover
+    if isinstance(data, str):
         data = data.encode()
 
     first_percent = data.find(b"%")
