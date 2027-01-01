@@ -157,6 +157,75 @@ _QUOTE_OUTSIDE_VALUE_POSITION = [
     pytest.param('<b/"a', 'b">', id="after-slash"),
 ]
 
+# A "<" in a tag name or an attribute is part of the tag, so a browser reads
+# each of these as a single tag with an onerror attribute, ending at its ">".
+_LT_IN_TAG = [
+    pytest.param("<img src=x onerror=f() <b>", id="attribute-name"),
+    pytest.param("<img src=x<b onerror=f()>", id="unquoted-value"),
+    pytest.param("<img<b src=x onerror=f()>", id="tag-name"),
+    # The end tag of a raw text element is text of the tag like any other
+    # attribute, since the tag is not in the content of such an element.
+    pytest.param("<img src=x onerror=f() <b </title>", id="raw-text-end-tag"),
+]
+
+# Elements whose content is text and not markup, so that a "<" in it opens no
+# tag and the markup written after it is text as well. A <plaintext> has no end
+# tag, so its content is the rest of the text.
+_RAW_TEXT_ELEMENT = [
+    "iframe",
+    "noembed",
+    "noframes",
+    "noscript",
+    "plaintext",
+    "script",
+    "style",
+    "textarea",
+    "title",
+    "xmp",
+]
+# Such a content with what is left of it once the start tag is removed, where
+# it is markup again. The end tag bounds it, so the "<b c" of "a<b c" is a tag
+# that the content ends inside and keeps its text; a <plaintext> has no end
+# tag, so its content runs to the end of the text and "<b c</plaintext>" is a
+# complete tag in it.
+_LT_IN_RAW_TEXT_ELEMENT = [
+    pytest.param("iframe", "a<b c", id="iframe"),
+    pytest.param("noembed", "a<b c", id="noembed"),
+    pytest.param("noframes", "a<b c", id="noframes"),
+    pytest.param("noscript", "a<b c", id="noscript"),
+    pytest.param("plaintext", "a", id="plaintext"),
+    pytest.param("script", "a<b c", id="script"),
+    pytest.param("style", "a<b c", id="style"),
+    pytest.param("textarea", "a<b c", id="textarea"),
+    pytest.param("title", "a<b c", id="title"),
+    pytest.param("xmp", "a<b c", id="xmp"),
+]
+# Such a content, with the "<" in each position of the tag it would be read as.
+_LT_IN_RAW_TEXT_POSITION = [
+    pytest.param("for(;i<n;i++){}", id="tag-name"),
+    pytest.param("a<b c", id="attribute-name"),
+    pytest.param("a<b c=d", id="unquoted-value"),
+    pytest.param('a<b c="d', id="quoted-value"),
+    # a "<" that no tag can be read from
+    pytest.param("a< b", id="no-tag"),
+]
+
+# A raw text element kept inside a removed one, whose content stays the text it
+# is to a browser, so that "<b c</style>" is not a tag of that content.
+_KEPT_RAW_TEXT_ELEMENT = [
+    pytest.param("script", "<script>for(;i<n;i++){}</script>", id="script"),
+    pytest.param("style", "<style>a<b c</style>", id="style"),
+]
+
+# Markup where a browser has no raw text element at all: the start tag of one
+# is text in a comment, and the content of a <style> in an <svg> is markup.
+_NO_RAW_TEXT_ELEMENT = [
+    pytest.param("<!-- <script> --><img src=x onerror=f()>", "<!--  -->", id="comment"),
+    pytest.param(
+        "<svg><style><img src=x onerror=f()></style></svg>", "", id="foreign-content"
+    ),
+]
+
 
 class TestReplaceTags:
     def test_returns_unicode(self):
@@ -204,11 +273,82 @@ class TestReplaceTags:
     def test_token_inserted_literally(self, token: str) -> None:
         assert replace_tags("a<b>c", token) == f"a{token}c"
 
+    @pytest.mark.parametrize("tag", _LT_IN_TAG)
+    def test_lt_in_tag(self, tag: str) -> None:
+        assert replace_tags(f"a{tag}c") == "ac"
+
+    def test_text_ends_inside_tag(self) -> None:
+        # A tag that the text ends inside is left in place, and the tags after
+        # its "<" are read as before.
+        assert replace_tags('a<i x="<b>c</b>') == 'a<i x="c'
+
+    def test_lt_that_opens_no_tag(self) -> None:
+        assert replace_tags("a < b") == "a < b"
+
+    @pytest.mark.parametrize(("tag", "text"), _LT_IN_RAW_TEXT_ELEMENT)
+    def test_lt_in_raw_text_element(self, tag: str, text: str) -> None:
+        assert replace_tags(f"<{tag}>a<b c</{tag}><p>Hi</p>") == f"{text}Hi"
+
+    @pytest.mark.parametrize("content", _LT_IN_RAW_TEXT_POSITION)
+    def test_lt_in_raw_text_position(self, content: str) -> None:
+        assert replace_tags(f"<script>{content}</script><p>Hi</p>") == f"{content}Hi"
+
+    def test_raw_text_without_lt(self) -> None:
+        # Content with no "<" holds no tag and is not read again.
+        assert replace_tags("<script>alert(1)</script><p>Hi</p>") == "alert(1)Hi"
+
+    def test_lt_in_script_expression(self) -> None:
+        # The content is markup once the start tag is gone, but only a tag
+        # with the name of an HTML element is read there, so the "<" of "i<n"
+        # keeps the script text around it and the one of "i<m&&m>" does not.
+        html = "<script>for(i=0;i<n;i++){if(i<m&&m>0)f(i)}</script>"
+        assert replace_tags(html) == "for(i=0;i<n;i++){if(i0)f(i)}"
+
+    def test_tag_named_otherwise_in_raw_text_element(self) -> None:
+        # A tag an element name does not name keeps the plain reading there, so
+        # the "<" in it ends it and the <b> after it is read on its own.
+        assert replace_tags("<script><x;y onclick=f() <b></script>") == (
+            "<x;y onclick=f() "
+        )
+
+    def test_nested_raw_text_elements(self) -> None:
+        # A start tag in the content opens no element, so "<b c</style>" is a
+        # tag of the content and not the end tag of a <style>.
+        assert replace_tags("<noscript><style>a<b c</style></noscript>") == "a"
+
+    @pytest.mark.parametrize("tag", _RAW_TEXT_ELEMENT)
+    def test_tag_in_raw_text_element(self, tag: str) -> None:
+        assert replace_tags(f"<{tag}><img src=x onerror=f()></{tag}>") == ""
+
+    @pytest.mark.parametrize("tag", _LT_IN_TAG)
+    def test_lt_in_tag_in_raw_text_element(self, tag: str) -> None:
+        # The content of the element is markup once its start tag is gone, so
+        # a tag in it ends at its own ">" there as well.
+        assert replace_tags(f"<script>{tag}x</script>") == "x"
+
+    def test_tag_after_lt_in_raw_text_element(self) -> None:
+        assert replace_tags("<title><img src=x onerror=f() <b>hi</b></title>") == "hi"
+
+    @pytest.mark.parametrize(("html", "expected"), _NO_RAW_TEXT_ELEMENT)
+    def test_no_raw_text_element(self, html: str, expected: str) -> None:
+        assert replace_tags(html) == expected
+
+    def test_raw_text_element_name_in_tag(self) -> None:
+        # The name of a raw text element in an attribute opens no element, so
+        # what follows the tag is markup.
+        assert replace_tags("<b <script>x<i>y") == "xy"
+
     def test_replace_tags_no_catastrophic_backtracking(self):
         evil = "<a" * 50000
         start = time.process_time()
         assert replace_tags(evil) == evil  # incomplete tags (no ">") are untouched
-        assert replace_tags(evil + "<b>x</b>") == evil + "x"
+        # every "<a" is an attribute name of the first one, up to the ">"
+        assert replace_tags(evil + "<b>x</b>") == "x"
+        assert replace_tags(evil + "</script>") == ""
+        # the content of a raw text element is read in one pass as well, and a
+        # start tag written in it opens no element to read again
+        assert replace_tags(f"<script>{evil}</script>") == evil
+        assert replace_tags("<script>" + "<script>" * 20000 + "</script>") == ""
         assert time.process_time() - start < 2
 
 
@@ -359,6 +499,104 @@ class TestRemoveTags:
         # instead of being swallowed into it.
         assert remove_tags(f"{tag}><i>{text}", keep=("b",)) == f"{tag}>{text}"
 
+    @pytest.mark.parametrize("tag", _LT_IN_TAG)
+    def test_lt_in_tag(self, tag: str) -> None:
+        # The tag ends at its own ">", not at the "<", so it is removed whole
+        # instead of leaving the <img> and its onerror attribute in the text.
+        assert remove_tags(f"a{tag}c</b>", keep=("b",)) == "ac</b>"
+        assert remove_tags(f"a{tag}c") == "ac"
+
+    def test_text_ends_inside_tag(self) -> None:
+        assert remove_tags('a<i x="<b>c</b>') == 'a<i x="c'
+        assert remove_tags('a<i x="<b>c</b>', keep=("b",)) == 'a<i x="<b>c</b>'
+
+    @pytest.mark.parametrize(("tag", "text"), _LT_IN_RAW_TEXT_ELEMENT)
+    def test_lt_in_raw_text_element(self, tag: str, text: str) -> None:
+        html = f"<{tag}>a<b c</{tag}><p>Hi</p>"
+        assert remove_tags(html, keep=(tag,)) == f"<{tag}>a<b c</{tag}>Hi"
+        assert remove_tags(html) == f"{text}Hi"
+
+    @pytest.mark.parametrize("tag", _RAW_TEXT_ELEMENT)
+    def test_tag_in_raw_text_element(self, tag: str) -> None:
+        # The content of the element is markup again once its start tag is
+        # gone, so the tags written in it are removed as well.
+        html = f"<{tag}><img src=x onerror=f()></{tag}>"
+        assert remove_tags(html) == ""
+        assert remove_tags(html, keep=("b",)) == ""
+        assert remove_tags(html, keep=(tag,)) == f"<{tag}></{tag}>"
+
+    @pytest.mark.parametrize("tag", _LT_IN_TAG)
+    def test_lt_in_tag_in_raw_text_element(self, tag: str) -> None:
+        # The content of the element is markup once its start tag is gone, so
+        # a tag in it ends at its own ">" there as well, instead of leaving the
+        # <img> and its onerror attribute in the text.
+        assert remove_tags(f"<script>{tag}x</script>") == "x"
+        assert remove_tags(f"<script>{tag}x</script>", keep=("b",)) == "x"
+
+    def test_tag_after_lt_in_raw_text_element(self) -> None:
+        # The tag after it in the content is read from its own "<", and kept.
+        html = "<title><img src=x onerror=f() <b>hi</b></title>"
+        assert remove_tags(html, keep=("b",)) == "hi</b>"
+
+    @pytest.mark.parametrize(("html", "expected"), _NO_RAW_TEXT_ELEMENT)
+    def test_no_raw_text_element(self, html: str, expected: str) -> None:
+        assert remove_tags(html) == expected
+        assert remove_tags(html, keep=("b",)) == expected
+
+    def test_style_in_foreign_content(self) -> None:
+        html = "<svg><style><img src=x onerror=f()></style></svg>"
+        assert remove_tags(html, keep=("svg", "style")) == "<svg><style></style></svg>"
+
+    def test_raw_text_element_name_in_tag(self) -> None:
+        # The name of a raw text element in an attribute opens no element, so
+        # what follows the tag is markup.
+        assert remove_tags("<b <script>x<i>y", keep=("b",)) == "<b <script>xy"
+
+    @pytest.mark.parametrize("content", _LT_IN_RAW_TEXT_POSITION)
+    def test_lt_in_raw_text_position(self, content: str) -> None:
+        # The "<" is text, so the tag read from it stops at the end tag of the
+        # element instead of swallowing it and the markup after it.
+        html = f"<script>{content}</script><p>Hi</p>"
+        assert remove_tags(html, keep=("script",)) == f"<script>{content}</script>Hi"
+        assert remove_tags(html) == f"{content}Hi"
+
+    def test_raw_text_without_lt(self) -> None:
+        # Content with no "<" holds no tag and is not read again.
+        html = "<script>alert(1)</script><p>Hi</p>"
+        assert remove_tags(html, keep=("script",)) == "<script>alert(1)</script>Hi"
+        assert remove_tags(html) == "alert(1)Hi"
+
+    def test_lt_in_script_expression(self) -> None:
+        # Whether the start tag is kept or removed, only a tag with the name
+        # of an HTML element is read in the content, so the "<" of "i<n" is
+        # left with the script text around it and the one of "i<m&&m>" is not.
+        html = "<script>for(i=0;i<n;i++){if(i<m&&m>0)f(i)}</script>"
+        expected = "for(i=0;i<n;i++){if(i0)f(i)}"
+        assert remove_tags(html, keep=("script",)) == f"<script>{expected}</script>"
+        assert remove_tags(html) == expected
+
+    def test_tag_named_otherwise_in_raw_text_element(self) -> None:
+        # A tag an element name does not name keeps the plain reading there, so
+        # the "<" in it ends it and the <b> after it is read on its own.
+        assert remove_tags("<script><x;y onclick=f() <b></script>") == (
+            "<x;y onclick=f() "
+        )
+
+    @pytest.mark.parametrize(("tag", "content"), _KEPT_RAW_TEXT_ELEMENT)
+    def test_kept_raw_text_element_in_removed_one(self, tag: str, content: str) -> None:
+        # The content of the kept element is still the text a browser reads it
+        # as, up to its end tag, which no tag of that content swallows.
+        html = f"<noscript>{content}</noscript><p>Hi</p>"
+        assert remove_tags(html, keep=(tag,)) == f"{content}Hi"
+        assert remove_tags(html, which_ones=("noscript", "p")) == f"{content}Hi"
+
+    def test_nested_raw_text_elements(self) -> None:
+        # A start tag in the content opens no element, so "<b c</style>" is a
+        # tag of the content and not the end tag of a <style>.
+        html = "<noscript><style>a<b c</style></noscript>"
+        assert remove_tags(html, keep=("noscript", "style")) == html
+        assert remove_tags(html) == "a"
+
     @pytest.mark.parametrize(
         "evil",
         [
@@ -369,7 +607,15 @@ class TestRemoveTags:
     def test_remove_tags_no_catastrophic_backtracking(self, evil: str) -> None:
         start = time.process_time()
         assert remove_tags(evil) == evil
-        assert remove_tags(evil + "<b>x</b>") == evil + "x"
+        assert remove_tags(evil + "<b>x</b>") == "x"
+        assert remove_tags(evil + "</script>") == ""
+        # the content of a raw text element is read in one pass as well, and a
+        # start tag written in it opens no element to read again
+        assert remove_tags(f"<script>{evil}</script>") == evil
+        assert remove_tags("<script>" + "<script>" * 20000 + "</script>") == ""
+        # the content of a kept element in a removed one is read in one pass too
+        kept = "<script>" * 20000 + "</script>"
+        assert remove_tags(f"<noscript>{kept}", keep=("script",)) == kept
         assert time.process_time() - start < 2
 
 
