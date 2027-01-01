@@ -2375,6 +2375,24 @@ class TestDataURI:
     @pytest.mark.parametrize(
         "uri",
         [
+            "data:text/plain;BASE64,SGVsbG8sIHdvcmxkLg%3D%3D",
+            "data:text/plain ; base64 ,SGVsbG8sIHdvcmxkLg%3D%3D",
+            "data:text/plain; base64 ,SGVsbG8sIHdvcmxkLg%3D%3D",
+            "data:text/plain;  base64,SGVsbG8sIHdvcmxkLg%3D%3D",
+            "data:text/plain;base64  ,SGVsbG8sIHdvcmxkLg%3D%3D",
+            "data:text/plain  ;base64,SGVsbG8sIHdvcmxkLg%3D%3D",
+            "data:; base64,SGVsbG8sIHdvcmxkLg%3D%3D",
+            "data:;base64 ,SGVsbG8sIHdvcmxkLg%3D%3D",
+        ],
+    )
+    def test_base64_marker(self, uri):
+        result = parse_data_uri(uri)
+        assert result.media_type == "text/plain"
+        assert result.data == b"Hello, world."
+
+    @pytest.mark.parametrize(
+        "uri",
+        [
             "data:;base64,SGVsbG8=",
             "data:;base64,SGVs bG8=",
             "data:;base64,SGVsbG8",

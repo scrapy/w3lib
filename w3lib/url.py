@@ -643,6 +643,8 @@ del _char, _token, _quoted_string
 _base64_pattern = re.compile(rb"[A-Za-z0-9+/]*")
 _ASCII_WHITESPACE_BYTES = _ASCII_WHITESPACE.encode()
 
+_base64_marker_pattern = re.compile(rb" *; *base64 *", re.IGNORECASE)
+
 
 def _forgiving_base64_decode(data: bytes) -> bytes:
     """Decode *data* following the forgiving-base64 decode algorithm of the
@@ -723,7 +725,7 @@ def parse_data_uri(uri: str | bytes) -> ParseDataURIResult:
     if not comma:
         raise ValueError("invalid data URI")
     if is_base64:
-        if is_base64 != b";base64":
+        if not _base64_marker_pattern.fullmatch(is_base64):
             raise ValueError("invalid data URI")
         try:
             data = _forgiving_base64_decode(data)
