@@ -160,6 +160,40 @@ class TestRequestEncoding:
             == "utf-8"
         )
 
+    def test_http_encoding_header_quoted_pairs(self) -> None:
+        # HTTP quoted-pair escapes inside quoted charset values (#458)
+        assert http_content_type_encoding(r'text/html; charset="utf\-8"') == "utf-8"
+        assert http_content_type_encoding(r'text/html; charset="\u\t\f\-8"') == "utf-8"
+        assert (
+            http_content_type_encoding(r'text/html; CHARSET="ISO\-8859\-1"') == "cp1252"
+        )
+        # Escaped literal backslash or quote does not form a valid label
+        assert http_content_type_encoding(r'text/html; charset="utf\\-8"') is None
+        assert http_content_type_encoding(r'text/html; charset="utf\"8"') is None
+        # Unquoted token values do not unescape backslashes
+        assert http_content_type_encoding(r"text/html; charset=utf\-8") is None
+        # Unrelated quoted parameters containing escaped quotes remain opaque
+        assert (
+            http_content_type_encoding(r'text/html; foo="bar; charset=\"utf\-8\""')
+            is None
+        )
+        assert (
+            http_content_type_encoding(
+                r'text/html; foo="a\" ; charset=latin1"; charset="utf\-8"'
+            )
+            == "utf-8"
+        )
+        # First valid escaped charset wins over later plain charset
+        assert (
+            http_content_type_encoding(r'text/html; charset="utf\-8"; charset=latin1')
+            == "utf-8"
+        )
+        # End-to-end decoding prefers escaped header charset over body meta tag
+        assert html_to_unicode(
+            r'text/html; charset="utf\-8"',
+            b"<meta charset=windows-1252><p>caf\xc3\xa9</p>",
+        ) == ("utf-8", "<meta charset=windows-1252><p>café</p>")
+
     def test_html_body_declared_encoding(self):
         for fragment in self.utf8_fragments:
             encoding = html_body_declared_encoding(fragment)
