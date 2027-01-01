@@ -3,12 +3,68 @@ from __future__ import annotations
 from base64 import b64encode
 from collections.abc import Mapping, MutableMapping, Sequence
 from io import BytesIO
-from typing import Any, TypeAlias, overload
+from typing import TYPE_CHECKING, Any, TypeAlias, overload
 
 from w3lib._util import to_unicode
 
+if TYPE_CHECKING:
+    from w3lib import _cython as cython
+    from w3lib._cython import PyBytes_CheckExact
+else:
+    try:
+        import cython
+    except ModuleNotFoundError:
+        from w3lib import _cython as cython
+
+    if cython.compiled:  # pragma: no cover
+        from cython.cimports.cpython.bytes import PyBytes_CheckExact
+
 HeadersDictInput: TypeAlias = Mapping[bytes, Any | Sequence[bytes]]
 HeadersDictOutput: TypeAlias = MutableMapping[bytes, list[bytes]]
+
+if cython.compiled:  # pragma: no cover
+
+    @cython.cfunc
+    @cython.inline
+    @cython.annotation_typing(True)
+    @cython.boundscheck(False)
+    @cython.wraparound(False)
+    def _strip_field(
+        data: bytes, start: cython.Py_ssize_t, end: cython.Py_ssize_t
+    ) -> bytes:
+        while start < end and (data[start] == 32 or 9 <= data[start] <= 13):
+            start += 1
+        while end > start and (data[end - 1] == 32 or 9 <= data[end - 1] <= 13):
+            end -= 1
+        return data[start:end]
+
+    @cython.cfunc
+    @cython.annotation_typing(True)
+    @cython.boundscheck(False)
+    @cython.wraparound(False)
+    def _parse_headers(data: bytes) -> dict[bytes, list[bytes]]:
+        result: dict[bytes, list[bytes]] = {}
+        size: cython.Py_ssize_t = len(data)
+        start: cython.Py_ssize_t = 0
+        colon: cython.Py_ssize_t
+        end: cython.Py_ssize_t
+        while start < size:
+            colon = start
+            while colon < size and data[colon] != ord(":") and data[colon] != ord("\n"):
+                colon += 1
+            if colon == size:
+                break
+            if data[colon] == ord("\n"):
+                start = colon + 1
+                continue
+            end = colon + 1
+            while end < size and data[end] != ord("\n"):
+                end += 1
+            key = _strip_field(data, start, colon)
+            value = _strip_field(data, colon + 1, end)
+            result.setdefault(key, []).append(value)
+            start = end + 1
+        return result
 
 
 @overload
@@ -49,6 +105,9 @@ def headers_raw_to_dict(headers_raw: bytes | None) -> HeadersDictOutput | None:
     if not headers_raw:
         return {}
 
+    if cython.compiled and PyBytes_CheckExact(headers_raw):  # pragma: no cover
+        return _parse_headers(headers_raw)
+
     result_dict: HeadersDictOutput = {}
 
     for header in BytesIO(headers_raw):
@@ -74,6 +133,7 @@ def headers_dict_to_raw(headers_dict: HeadersDictInput) -> bytes: ...
 def headers_dict_to_raw(headers_dict: None) -> None: ...
 
 
+@cython.locals(parts=list)
 def headers_dict_to_raw(headers_dict: HeadersDictInput | None) -> bytes | None:
     r"""
     Returns a raw HTTP headers representation of headers
@@ -100,21 +160,17 @@ def headers_dict_to_raw(headers_dict: HeadersDictInput | None) -> bytes | None:
     if not headers_dict:
         return b""
 
-    parts = bytearray()
+    parts: list[bytes] = []
 
     for key, value in headers_dict.items():
         if isinstance(value, bytes):
-            if parts:
-                parts.extend(b"\r\n")
-            parts.extend(key + b": " + value)
+            parts.append(key + b": " + value)
 
         elif isinstance(value, (list, tuple)):
             for v in value:
-                if parts:
-                    parts.extend(b"\r\n")
-                parts.extend(key + b": " + v)
+                parts.append(key + b": " + v)  # noqa: PERF401
 
-    return bytes(parts)
+    return b"\r\n".join(parts)
 
 
 def basic_auth_header(

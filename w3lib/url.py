@@ -54,7 +54,13 @@ from ._util import to_unicode
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from . import _cython as cython
     from ._types import AnyUnicodeError
+else:
+    try:
+        import cython
+    except ModuleNotFoundError:
+        from . import _cython as cython
 
 
 # error handling function for bytes-to-Unicode decoding errors with URLs
@@ -288,9 +294,15 @@ _parent_dirs = re.compile(r"/?(\.\./)+")
 # URL living standard, which clients resolve like "." and "..".
 _encoded_dot_segments = {
     "%2e": ".",
+    "%2E": ".",
     ".%2e": "..",
+    ".%2E": "..",
     "%2e.": "..",
+    "%2E.": "..",
     "%2e%2e": "..",
+    "%2e%2E": "..",
+    "%2E%2e": "..",
+    "%2E%2E": "..",
 }
 
 
@@ -300,14 +312,16 @@ def safe_download_url(
     warnings.warn(
         "w3lib.url.safe_download_url() is deprecated.",
         FutureWarning,
-        stacklevel=2,
+        stacklevel=1 if cython.compiled else 2,
     )
     safe_url = safe_url_string(url, encoding, path_encoding)
     scheme, netloc, path, query, _ = _urlsplit(safe_url)
     if path:
         if "%" in path:
             path = "/".join(
-                _encoded_dot_segments.get(segment.lower(), segment)
+                _encoded_dot_segments.get(segment, segment)
+                if "%" in segment
+                else segment
                 for segment in path.split("/")
             )
         normalized_path = _parent_dirs.sub("", posixpath.normpath(path))
@@ -394,6 +408,7 @@ def url_query_parameter(
     return default
 
 
+@cython.locals(seen=set, result=list, param_lookup=frozenset)
 def url_query_cleaner(
     url: str | bytes,
     parameterlist: str | Sequence[str] = (),
@@ -595,7 +610,9 @@ def any_to_uri(uri_or_path: str) -> str:
     """
     if os.path.splitdrive(uri_or_path)[0]:
         return path_to_file_uri(uri_or_path)
-    return uri_or_path if _urlparse(uri_or_path)[0] else path_to_file_uri(uri_or_path)
+    return (
+        uri_or_path if _urlsplit(uri_or_path).scheme else path_to_file_uri(uri_or_path)
+    )
 
 
 def add_http_if_no_scheme(url: str) -> str:
@@ -759,7 +776,9 @@ def _remove_dot_segments(path: str) -> str:
     segments = path[1:].split("/")
     output: list[str] = []
     for segment in segments[:-1]:
-        dots = _encoded_dot_segments.get(segment.lower(), segment)
+        dots = (
+            _encoded_dot_segments.get(segment, segment) if "%" in segment else segment
+        )
         if dots == "..":
             if output:
                 output.pop()
@@ -767,7 +786,7 @@ def _remove_dot_segments(path: str) -> str:
             output.append(segment)
     # A trailing dot segment leaves the path ending in "/".
     last = segments[-1]
-    dots = _encoded_dot_segments.get(last.lower(), last)
+    dots = _encoded_dot_segments.get(last, last) if "%" in last else last
     if dots == "..":
         if output:
             output.pop()

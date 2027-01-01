@@ -20,6 +20,9 @@ jobs:
             fail-fast: false
             matrix:
                 include:
+                    - python-version: '3.13'
+                      env:
+                          TOXENV: cython
                     # Keep in sync with .readthedocs.yml
                     - python-version: '3.14'
                       env:

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from tests.benchmarks import BENCHMARK_MARKS, CasesMapType
-from w3lib._url import _urlsplit
+from w3lib._url import _quote, _unquote, _unquote_plus, _urlsplit
 from w3lib.url import (
     _urljoin,
     add_or_replace_parameter,
@@ -258,6 +258,18 @@ LONG_URL_CASES: CasesMapType = {
     canonicalize_url: [((LONG_URL,), {})],
     url_query_parameter: [((LONG_URL, "utm_param59"), {})],
 }
+
+
+@pytest.mark.parametrize("func", [_quote, _unquote, _unquote_plus])
+@pytest.mark.parametrize(
+    "data",
+    [b"plain-path" * 200, b"%C3%A9+space%20%zz" * 100],
+    ids=["plain", "escaped"],
+)
+def test_percent_encoding(
+    benchmark: BenchmarkFixture, func: Callable[[bytes], bytes], data: bytes
+) -> None:
+    benchmark(func, data)
 
 
 @pytest.mark.parametrize("func", BENCHMARK_CASES)

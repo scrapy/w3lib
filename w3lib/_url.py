@@ -18,6 +18,28 @@ if TYPE_CHECKING:
     from collections.abc import Generator
     from urllib.parse import _QueryType
 
+    from w3lib import _cython as cython
+    from w3lib._cython import (
+        PY_SSIZE_T_MAX,
+        PyBytes_AS_STRING,
+        PyBytes_CheckExact,
+        PyBytes_FromStringAndSize,
+    )
+else:
+    try:
+        import cython
+    except ModuleNotFoundError:
+        from w3lib import _cython as cython
+
+    if cython.compiled:  # pragma: no cover
+        from cython.cimports.cpython.bytes import (
+            PyBytes_AS_STRING,
+            PyBytes_CheckExact,
+            PyBytes_FromStringAndSize,
+        )
+        from cython.cimports.cpython.pyport import PY_SSIZE_T_MAX
+
+IS_COMPILED = cython.compiled
 _IS_WINDOWS = os.name == "nt"
 
 
@@ -138,8 +160,9 @@ def _safe_table(safe: bytes = RFC3986_UNRESERVED) -> bytes:
     return bytes(table)
 
 
-@functools.cache
-def _quote_table(safe: bytes = b"", quote_plus: bool = False) -> tuple[bytes, ...]:
+def _build_quote_table(
+    safe: bytes = b"", quote_plus: bool = False
+) -> tuple[bytes, ...]:
     """Precompute encoding rules for all 256 byte values.
 
     Decision table:
@@ -175,7 +198,91 @@ def _quote_table(safe: bytes = b"", quote_plus: bool = False) -> tuple[bytes, ..
     return tuple(output)
 
 
-def _quote(data: bytes, safe: bytes = b"", quote_plus: bool = False) -> bytes:
+if cython.compiled:  # pragma: no cover
+    _HEX_DECODE = _hex_decode_table()
+
+    @functools.cache
+    def _compiled_quote_table(safe: bytes, quote_plus: bool) -> bytes:
+        # Each entry holds a length and up to three output bytes.
+        return b"".join(
+            bytes((len(item),)) + item.ljust(3, b"\0")
+            for item in _build_quote_table(safe, quote_plus)
+        )
+
+    _QUOTE_PLUS_TABLE = _compiled_quote_table(b"", True)
+
+    @cython.cfunc
+    @cython.annotation_typing(True)
+    @cython.boundscheck(False)
+    @cython.wraparound(False)
+    def _encode(data: bytes, table: bytes) -> bytes:
+        byte: cython.uchar
+        size: cython.Py_ssize_t = 0
+        for byte in data:
+            size += table[4 * byte]
+
+        # A space becoming "+" is the only substitution that preserves length.
+        if size == len(data) and ord(" ") not in data:
+            return data
+
+        result = PyBytes_FromStringAndSize(cython.NULL, size)
+        dest: cython.p_char = PyBytes_AS_STRING(result)
+        offset: cython.Py_ssize_t = 0
+        entry: cython.int
+        width: cython.uchar
+        for byte in data:
+            entry = 4 * byte
+            width = table[entry]
+            dest[offset] = table[entry + 1]
+            if width > 1:
+                dest[offset + 1] = table[entry + 2]
+                if width == 3:
+                    dest[offset + 2] = table[entry + 3]
+            offset += width
+        return result
+
+    @cython.cfunc
+    @cython.inline
+    @cython.annotation_typing(True)
+    @cython.boundscheck(False)
+    @cython.wraparound(False)
+    def _decode(data: bytes, plus: cython.bint) -> bytes:
+        size: cython.Py_ssize_t = len(data)
+        if ord("%") not in data and (not plus or ord("+") not in data):
+            return data
+
+        table: bytes = _HEX_DECODE
+        result = PyBytes_FromStringAndSize(cython.NULL, size)
+        dest: cython.p_char = PyBytes_AS_STRING(result)
+        i: cython.Py_ssize_t = 0
+        j: cython.Py_ssize_t = 0
+        byte: cython.uchar
+        high: cython.uchar
+        low: cython.uchar
+        while i < size:
+            byte = data[i]
+            if plus and byte == ord("+"):
+                byte = ord(" ")
+            elif byte == ord("%") and i < size - 2:
+                high = table[data[i + 1]]
+                low = table[data[i + 2]]
+                if (high | low) != 255:
+                    byte = (high << 4) | low
+                    i += 2
+            dest[j] = byte
+            i += 1
+            j += 1
+        return result[:j]
+
+else:
+    _quote_table = functools.cache(_build_quote_table)
+
+
+@cython.ccall
+@cython.locals(raw=bytes)
+def _quote(
+    data: bytes | bytearray, safe: bytes = b"", quote_plus: bool = False
+) -> bytes:
     """Fast URL-style quoting using a precomputed table.
 
     Args:
@@ -189,26 +296,41 @@ def _quote(data: bytes, safe: bytes = b"", quote_plus: bool = False) -> bytes:
     if not data:  # pragma: no cover
         return b""
 
+    # Cython requires exact bytes, including for bytes subclass inputs.
+    # pylint: disable-next=unidiomatic-typecheck
+    raw = data if type(data) is bytes else bytes(data)
+    if cython.compiled:  # pragma: no cover
+        if len(raw) > PY_SSIZE_T_MAX // 3:
+            raise OverflowError("URL is too long to quote")
+        if quote_plus is True and PyBytes_CheckExact(safe) and not safe:
+            return _encode(raw, _QUOTE_PLUS_TABLE)
+        return _encode(raw, _compiled_quote_table(safe, quote_plus))
+
     transform_table = _quote_table(safe, quote_plus)
-    return b"".join([transform_table[byte] for byte in data])
+    return b"".join([transform_table[byte] for byte in raw])
 
 
+@cython.ccall
+@cython.inline
 def _quote_into(
-    data: bytes, output: bytearray, safe: bytes = b"", quote_plus: bool = False
+    data: bytes | bytearray,
+    output: bytearray,
+    safe: bytes = b"",
+    quote_plus: bool = False,
 ) -> None:
-    if not data:  # pragma: no cover
-        return
-
-    transform_table = _quote_table(safe, quote_plus)
-    output += b"".join([transform_table[byte] for byte in data])
+    output += _quote(data, safe, quote_plus)
 
 
+@cython.ccall
 def _unquote(data: bytes | bytearray | str) -> bytes:
     if not data:
         return b""
 
     if isinstance(data, str):
         data = data.encode()
+
+    if cython.compiled:  # pragma: no cover
+        return _decode(data if PyBytes_CheckExact(data) else bytes(data), False)
 
     first_percent = data.find(b"%")
 
@@ -261,6 +383,7 @@ def _unquote(data: bytes | bytearray | str) -> bytes:
     return bytes(output[:output_index])
 
 
+@cython.ccall
 def _unquote_plus(
     data: bytes | bytearray | str,
 ) -> bytes:
@@ -271,6 +394,9 @@ def _unquote_plus(
 
     if isinstance(data, str):  # pragma: no cover
         data = data.encode()
+
+    if cython.compiled:  # pragma: no cover
+        return _decode(data if PyBytes_CheckExact(data) else bytes(data), True)
 
     first_percent = data.find(b"%")
     first_plus = data.find(b"+")
@@ -331,6 +457,7 @@ def _unquote_plus(
     return bytes(output[:output_index])
 
 
+@cython.locals(result=dict, keep_blank_values=cython.bint)
 def _parse_qs(
     qs: str | bytes,
     keep_blank_values: bool = False,
@@ -368,6 +495,7 @@ def _parse_qs(
     return result
 
 
+@cython.locals(result=list, keep_blank_values=cython.bint)
 def _parse_qsl(
     qs: str | bytes,
     keep_blank_values: bool = False,
@@ -400,6 +528,7 @@ def _parse_qsl(
     return result
 
 
+@cython.locals(result=list, encoded_key=bytes, encoded_value=bytes)
 def _urlencode(query: _QueryType, separator: bytes = b"&") -> bytes:
     if hasattr(query, "items"):  # pragma: no cover
         query = query.items()  # type: ignore[assignment]
@@ -408,26 +537,19 @@ def _urlencode(query: _QueryType, separator: bytes = b"&") -> bytes:
         return b""
 
     result: list[bytes] = []
-    tmp_buf = bytearray()
-
     for key, value in query:  # type: ignore[str-unpack]
-        _quote_into(
-            key if isinstance(key, bytes) else str(key).encode(),
-            output=tmp_buf,
-            quote_plus=True,
+        encoded_key = _quote(
+            key if isinstance(key, bytes) else str(key).encode(), b"", True
         )
-        tmp_buf.append(61)  # ord('=')
-        _quote_into(
-            value if isinstance(value, bytes) else str(value).encode(),
-            output=tmp_buf,
-            quote_plus=True,
+        encoded_value = _quote(
+            value if isinstance(value, bytes) else str(value).encode(), b"", True
         )
-        result.append(bytes(tmp_buf))
-        tmp_buf.clear()
+        result.append(encoded_key + b"=" + encoded_value)
 
     return separator.join(result)
 
 
+@cython.ccall
 def _split_params(scheme: str, url: str) -> tuple[str, str]:
     """Split the params from the path, as urlib.parse.urlparse does."""
     if scheme in _USES_PARAMS:
@@ -470,6 +592,7 @@ def _urlunparse(
     return _urlunsplit(scheme, netloc, url, query, fragment)
 
 
+@cython.ccall
 def _urlunsplit(scheme: str, netloc: str, url: str, query: str, fragment: str) -> str:
     """Reimplementation of urlib.parse.urlunsplit but without _coerce_args/_coerce_result."""
 
@@ -549,6 +672,7 @@ class _SplitResult:  # pylint: disable=too-many-instance-attributes
         raise IndexError
 
 
+@cython.ccall
 def _checknetloc(netloc: str) -> None:
     """
     Validate that NFKC normalization does not introduce reserved URL characters.
@@ -627,6 +751,15 @@ def _check_bracketed_host(hostname: str) -> None:
 
 
 @functools.lru_cache
+@cython.locals(
+    scan_start=cython.Py_ssize_t,
+    slash_pos=cython.Py_ssize_t,
+    question_pos=cython.Py_ssize_t,
+    hash_pos=cython.Py_ssize_t,
+    open_br_pos=cython.Py_ssize_t,
+    closing_br_pos=cython.Py_ssize_t,
+    delim=cython.Py_ssize_t,
+)
 def _urlsplit(  # pylint: disable=too-many-locals,too-many-statements
     url: str,
     scheme: str = "",
