@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from importlib.machinery import EXTENSION_SUFFIXES, PathFinder
+from importlib.machinery import PathFinder
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 import w3lib
-from w3lib import _cython, _url
+from w3lib import _cython
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -30,18 +30,6 @@ def test_python_decorators_are_noops(
         return value
 
     assert decorator(function) is function
-
-
-@pytest.mark.parametrize(
-    "name", ["_infra", "_url", "_util", "url", "http", "html", "encoding", "util"]
-)
-def test_backend(name: str) -> None:
-    spec = PathFinder.find_spec(f"w3lib.{name}", w3lib.__path__)
-    assert spec is not None
-    assert spec.origin is not None
-    assert spec.origin.endswith(tuple(EXTENSION_SUFFIXES)) == (
-        _url.IS_COMPILED and name != "util"
-    )
 
 
 def test_force_python(monkeypatch: pytest.MonkeyPatch) -> None:

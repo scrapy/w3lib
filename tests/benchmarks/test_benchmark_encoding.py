@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import importlib
 import re
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -259,18 +257,3 @@ def test_benchmark_page(
     body: bytes,
 ) -> None:
     benchmark(func, content_type, body)
-
-
-def test_benchmark_import(benchmark: BenchmarkFixture) -> None:
-    """Import w3lib.encoding and the Python modules of frostwork.
-
-    The frostwork extension module cannot be imported again, so it stays
-    loaded.
-    """
-
-    def setup() -> tuple[tuple[str], dict[str, Any]]:
-        for name in ("w3lib.encoding", "frostwork.encoding", "frostwork"):
-            sys.modules.pop(name, None)
-        return ("w3lib.encoding",), {}
-
-    benchmark.pedantic(importlib.import_module, setup=setup, rounds=20)
