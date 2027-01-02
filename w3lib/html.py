@@ -436,27 +436,47 @@ def remove_tags(
 def _build_remove_tags_patterns(
     tags_tuple: tuple[str, ...],
 ) -> tuple[
-    re.Pattern[str], re.Pattern[str], re.Pattern[str], dict[str, re.Pattern[str]]
+    re.Pattern[str],
+    re.Pattern[str],
+    re.Pattern[str],
+    re.Pattern[str],
+    dict[str, re.Pattern[str]],
 ]:
-    """Return the patterns of an element, of a start tag, of a self-closing
-    tag and, by lowercase tag name, of an end tag, for the tags in
-    *tags_tuple*."""
+    """Return the patterns of an element, of a start tag, of a complete
+    start tag, of a self-closing tag and, by lowercase tag name, of an end
+    tag, for the tags in *tags_tuple*."""
     tags = "|".join(re.escape(tag) for tag in tags_tuple)
     # The end tag closes on the tag name followed by whitespace, "/" or ">",
-    # so `</script >`, `</script\n>`, `</script/>` and `</script foo>` all end
+    # so `</script >`, `</script/>`, `</script foo>` and the same with a
+    # newline before the ">" all end
     # the element, as browsers treat them. Requiring a bare `</tag>` left the
     # content (and anything it hides, e.g. a <meta refresh>) in place. The
     # trailing run stays [^<>]* so it can't cross into the next tag and match
-    # super-linearly.
-    pattern = rf"""
-        <(?P<tag>{tags})(?=[\s/>])(?:{_TAG_BODY}>|[^<>]*>)
-        .*?</(?P=tag)(?=[\s/>])[^<>]*>
-        |
-        <(?P<tag2>{tags})(?=[\s/>])(?:{_TAG_BODY}/>|[^<>]*/>)
-    """
-    element = re.compile(pattern, re.IGNORECASE | re.DOTALL | re.VERBOSE | re.ASCII)
+    # super-linearly. A <script> element holds _SCRIPT_DATA instead of any
+    # text, so a double-escaped "</script>" does not end it.
+    alternatives = []
+    if any(tag.lower() == "script" for tag in tags_tuple):
+        alternatives.append(
+            rf"<script(?=[\s/>])(?:{_TAG_BODY}>|[^<>]*>)"
+            rf"{_SCRIPT_DATA}</script(?=[\s/>])[^<>]*>"
+        )
+    if other_tags := [tag for tag in tags_tuple if tag.lower() != "script"]:
+        other = "|".join(re.escape(tag) for tag in other_tags)
+        alternatives.append(
+            rf"<(?P<tag>{other})(?=[\s/>])(?:{_TAG_BODY}>|[^<>]*>)"
+            rf".*?</(?P=tag)(?=[\s/>])[^<>]*>"
+        )
+    alternatives.append(
+        rf"<(?P<tag2>{tags})(?=[\s/>])(?:{_TAG_BODY}/>|[^<>]*/>)"
+    )
+    element = re.compile(
+        "|".join(alternatives), re.IGNORECASE | re.DOTALL | re.ASCII
+    )
     flags = re.IGNORECASE | re.ASCII
     start_tag = re.compile(rf"<(?P<tag>{tags})(?=[\s/>])", flags)
+    complete_start_tag = re.compile(
+        rf"<(?:{tags})(?=[\s/>])(?:{_TAG_BODY}>|[^<>]*>)", flags
+    )
     self_closing_tag = re.compile(
         rf"<(?:{tags})(?=[\s/>])(?:{_TAG_BODY}/>|[^<>]*/>)", flags
     )
@@ -464,19 +484,27 @@ def _build_remove_tags_patterns(
         tag.lower(): re.compile(rf"</{re.escape(tag)}(?=[\s/>])[^<>]*>", flags)
         for tag in tags_tuple
     }
-    return element, start_tag, self_closing_tag, end_tags
+    return element, start_tag, complete_start_tag, self_closing_tag, end_tags
 
 
 def _remove_elements(utext: str, tags_tuple: tuple[str, ...]) -> str:
     """Return *utext* without the elements of the tags in *tags_tuple*."""
-    element, start_tag, self_closing_tag, end_tags = _build_remove_tags_patterns(
-        tags_tuple
-    )
+    (
+        element,
+        start_tag,
+        complete_start_tag,
+        self_closing_tag,
+        end_tags,
+    ) = _build_remove_tags_patterns(tags_tuple)
     # The element pattern scans a text at most once from each start tag, so
     # on a short text it can run on its own at a bounded cost, without the
     # overhead of the loop below. Checking the length, unlike counting the
-    # start tags, does not scan the text.
-    if len(utext) <= 256:
+    # start tags, does not scan the text. A <script> goes through the loop
+    # at any length, so that a double-escaped "<script>" in an unclosed
+    # element is not read as an element of its own.
+    if len(utext) <= 256 and not any(
+        tag.lower() == "script" for tag in tags_tuple
+    ):
         return element.sub("", utext)
     # The element pattern scans for an end tag from every start tag, to the
     # end of the text when there is none, so a text of many unclosed tags
@@ -498,9 +526,18 @@ def _remove_elements(utext: str, tags_tuple: tuple[str, ...]) -> str:
         else:
             match = element.match(utext, pos)
             if match is None or match.group("tag2") is not None:
-                end_tag = next_end_tag.get(tag)
-                if end_tag is None or end_tag.start() < pos:
-                    next_end_tag[tag] = end_tags[tag].search(utext, pos)
+                if tag == "script" and complete_start_tag.match(utext, pos):
+                    # A complete <script> that forms no element has no real
+                    # end tag, so later <script> starts are its text, e.g.
+                    # double-escaped, and only their self-closing form can
+                    # still match.
+                    next_end_tag[tag] = None
+                else:
+                    end_tag = next_end_tag.get(tag)
+                    if tag not in next_end_tag or (
+                        end_tag is not None and end_tag.start() < pos
+                    ):
+                        next_end_tag[tag] = end_tags[tag].search(utext, pos)
         if match is None:
             pos += 1
             continue

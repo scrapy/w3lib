@@ -538,6 +538,100 @@ class TestRemoveTagsWithContent:
             == "<scriptä>x</script>y"
         )
 
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "<!--<script></script>",
+            "<!--<SCRIPT\x09></script ><script></script\x0a>",
+            "<!--<script/>x</script>-<script>--</script>",
+            "<!---<script>-->x<!--<script></script>",
+        ],
+        ids=["basic", "case-and-space", "self-closing", "dashes"],
+    )
+    def test_script_double_escaped(self, content: str) -> None:
+        # Inside "<!--", a "<script" makes the script double escaped, where
+        # "</script>" does not end the element, so the text after it is
+        # script content and is removed with it.
+        text = f"head<script>{content}keep</script>tail"
+        assert remove_tags_with_content(text, which_ones=("script",)) == "headtail"
+        # The same on a text long enough for the loop in _remove_elements.
+        assert (
+            remove_tags_with_content("x" * 300 + text, which_ones=("script",))
+            == "x" * 300 + "headtail"
+        )
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "<!--",
+            "<!--<scriptx>",
+            "<!--><script>",
+            "<!--->",
+            "<!--<script>-->",
+            "<!--<script>--->",
+            "<!--<script></script>-->",
+        ],
+        ids=[
+            "escaped",
+            "longer-name",
+            "abrupt",
+            "abrupt-dash",
+            "closed",
+            "closed-dash",
+            "double-then-closed",
+        ],
+    )
+    def test_script_not_double_escaped(self, content: str) -> None:
+        text = f"head<script>{content}</script>tail<script>y</script>end"
+        assert (
+            remove_tags_with_content(text, which_ones=("script",)) == "headtailend"
+        )
+        assert (
+            remove_tags_with_content("x" * 300 + text, which_ones=("script",))
+            == "x" * 300 + "headtailend"
+        )
+
+    def test_script_double_escaped_with_other_tags(self) -> None:
+        assert (
+            remove_tags_with_content(
+                "<b>x</b><script><!--<script></script>keep</script>tail",
+                which_ones=("SCRIPT", "b"),
+            )
+            == "tail"
+        )
+
+    def test_script_double_escaped_unclosed(self) -> None:
+        # An unclosed element is left in place, and its double-escaped
+        # "<script>" is not read as an element of its own.
+        evil = "<script><!--<script></script>" * 20
+        assert remove_tags_with_content(evil, which_ones=("script",)) == evil
+        assert (
+            remove_tags_with_content(evil + "<script/>x", which_ones=("script",))
+            == evil + "x"
+        )
+        # A start tag that never completes does not hide a later element,
+        # and a self-closing tag with no end tag after it is still removed.
+        assert (
+            remove_tags_with_content(
+                "<script <script>x</script>", which_ones=("script",)
+            )
+            == "<script "
+        )
+        assert (
+            remove_tags_with_content("<script/>x<script>y", which_ones=("script",))
+            == "x<script>y"
+        )
+
+    def test_script_double_escaped_no_catastrophic_backtracking(self) -> None:
+        evil = "<script><!--<script></script>" * 20000
+        start = time.process_time()
+        assert remove_tags_with_content(evil, which_ones=("script",)) == evil
+        assert (
+            remove_tags_with_content(evil + "<script/>x", which_ones=("script",))
+            == evil + "x"
+        )
+        assert time.process_time() - start < 2
+
 
 class TestReplaceEscapeChars:
     def test_returns_unicode(self):
